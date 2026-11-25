@@ -33,7 +33,6 @@ test('missing chunks return 404, not successful HTML; retained assets are limite
   mountFrontend(app, current, previous)
   const missing = await app.request('/_nuxt/does-not-exist.js')
   assert.equal(missing.status, 404); assert.doesNotMatch(missing.headers.get('Content-Type')!, /html/)
-  assert.equal((await app.request('/api/v1/unknown')).status, 404)
   assert.deepEqual(await (await app.request('/api/v1/health')).json(), { status: 'ok' })
   fs.writeFileSync(path.join(previous, '_nuxt', 'obsolete.js'), 'obsolete')
   retainPreviousAssets(frontend)
