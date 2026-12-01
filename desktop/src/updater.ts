@@ -12,9 +12,26 @@ import { app, ipcMain } from 'electron'
 import type { BrowserWindow } from 'electron'
 import * as fs from 'fs'
 import * as fsp from 'fs/promises'
+import { createRequire } from 'module'
 import * as path from 'path'
 import crypto from 'crypto'
 import { spawn, execFile } from 'child_process'
+
+declare const require: NodeRequire | undefined
+
+/**
+ * Electron 会把默认 fs 对 *.asar 的调用劫持为虚拟目录，导致对含 app.asar 的 .app 目录
+ * 调用 fs.rmSync / fs.renameSync 时报 `ENOTDIR: not a directory, rmdir '.../app.asar'`。
+ * 凡是涉及 .app 包或解压临时目录的读写/删除/移动，一律使用 Electron 内置的 original-fs。
+ */
+function getRawFs(): typeof fs {
+  try {
+    const req = typeof require === 'function' ? require : createRequire(import.meta.url)
+    return req('original-fs') as typeof fs
+  } catch {
+    return fs
+  }
+}
 
 // 双源：COS（国内直连）优先，GitHub（海外）兜底；HUOBAO_UPDATE_FEED 可整体覆盖
 const FEED_URLS = process.env.HUOBAO_UPDATE_FEED
@@ -195,23 +212,35 @@ async function doApply(): Promise<void> {
   const downloaded = state.downloadedFile
 
   if (process.platform === 'darwin') {
+    const rawFs = getRawFs()
     const bundle = installedAppBundle()
     const tmpExtract = path.join(app.getPath('temp'), `huobao-update-extract-${Date.now()}`)
     try {
+      rawFs.mkdirSync(tmpExtract, { recursive: true })
       await new Promise<void>((resolve, reject) => {
-        execFile('unzip', ['-q', '-o', downloaded, '-d', tmpExtract], err => (err ? reject(err) : resolve()))
+        // ditto 是 macOS 原生 .app 解压工具，能完整保留 Frameworks 符号链接与扩展属性
+        execFile('ditto', ['-x', '-k', downloaded, tmpExtract], err => (err ? reject(err) : resolve()))
       })
       const newApp = path.join(tmpExtract, 'HuobaoDrama.app')
-      if (!fs.existsSync(newApp)) throw new Error('更新包内容异常（未找到 HuobaoDrama.app）')
+      if (!rawFs.existsSync(newApp)) throw new Error('更新包内容异常（未找到 HuobaoDrama.app）')
 
       const oldBundle = `${bundle}.old`
-      fs.rmSync(oldBundle, { recursive: true, force: true })
-      fs.renameSync(bundle, oldBundle)
+      rawFs.rmSync(oldBundle, { recursive: true, force: true })
+      rawFs.renameSync(bundle, oldBundle)
       try {
-        fs.renameSync(newApp, bundle)
+        try {
+          rawFs.renameSync(newApp, bundle)
+        } catch (moveErr) {
+          if ((moveErr as NodeJS.ErrnoException)?.code !== 'EXDEV') throw moveErr
+          // 跨卷（如外部磁盘 /Volumes/...）：用 ditto 复制整个 .app 包
+          await new Promise<void>((resolve, reject) => {
+            execFile('ditto', [newApp, bundle], err => (err ? reject(err) : resolve()))
+          })
+        }
       } catch (err) {
-        // 就位失败：旧包回滚
-        fs.renameSync(oldBundle, bundle)
+        // 就位失败：清理半成品并回滚旧包
+        try { rawFs.rmSync(bundle, { recursive: true, force: true }) } catch { /* ignore */ }
+        try { rawFs.renameSync(oldBundle, bundle) } catch { /* ignore */ }
         throw err
       }
       // detached 拉起新应用后当前实例退出；下次启动清理 .old 备胎
@@ -221,8 +250,8 @@ async function doApply(): Promise<void> {
     } catch (err) {
       throw new Error(describeApplyError(err))
     } finally {
-      // 任何失败路径都不能留解压残留（旧实现 rename 失败时会泄漏整个 .app）
-      fs.rmSync(tmpExtract, { recursive: true, force: true })
+      // 任何失败路径都不能留解压残留，且清理异常绝不能覆盖真实错误
+      try { rawFs.rmSync(tmpExtract, { recursive: true, force: true }) } catch { /* ignore */ }
     }
   }
 
@@ -269,9 +298,10 @@ export function registerUpdater(getWindow: () => BrowserWindow | null): void {
   // 立即删除可能与其收尾写入竞争；失败不阻断（下次启动会再试）
   if (app.isPackaged && process.platform === 'darwin') {
     setTimeout(() => {
+      const rawFs = getRawFs()
       const oldBundle = `${installedAppBundle()}.old`
       try {
-        if (fs.existsSync(oldBundle)) fs.rmSync(oldBundle, { recursive: true, force: true })
+        if (rawFs.existsSync(oldBundle)) rawFs.rmSync(oldBundle, { recursive: true, force: true })
       } catch { /* 残留留给下次启动重试 */ }
     }, 3000).unref?.()
   }

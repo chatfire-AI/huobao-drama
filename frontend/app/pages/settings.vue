@@ -411,7 +411,11 @@
             <div v-else-if="updateState?.status === 'error'" class="config-row">
               <div class="provider-badge style-badge"><RefreshCw :size="15" /></div>
               <div class="config-main">
-                <div class="config-line"><span class="config-name">{{ t('settings.about.checkFailed') }}</span></div>
+                <div class="config-line">
+                  <span class="config-name">
+                    {{ updateState?.latestVersion ? (locale.startsWith('zh') ? '更新失败' : 'Update failed') : t('settings.about.checkFailed') }}
+                  </span>
+                </div>
                 <div class="config-sub">{{ updateState.error }}</div>
               </div>
               <button class="btn btn-ghost btn-sm" @click="checkUpdate">{{ t('settings.about.retry') }}</button>
