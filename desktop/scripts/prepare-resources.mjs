@@ -20,10 +20,24 @@ const RES = path.join(DESKTOP, 'resources')
 fs.rmSync(RES, { recursive: true, force: true })
 fs.mkdirSync(RES, { recursive: true })
 
-// 1. 前端静态产物
+// 1. 前端静态产物（强制校验为生产构建，防止本地同时开着 nuxt dev 污染 .nuxt 导致打包白屏）
 const frontendSrc = path.join(REPO, 'frontend', '.output', 'public')
-if (!fs.existsSync(path.join(frontendSrc, 'index.html'))) {
+const indexHtmlPath = path.join(frontendSrc, 'index.html')
+if (!fs.existsSync(indexHtmlPath)) {
   console.error('缺少前端产物：请先在 frontend/ 执行 npm run generate')
+  process.exit(1)
+}
+const indexHtml = fs.readFileSync(indexHtmlPath, 'utf8')
+if (indexHtml.includes('/@vite/client') || indexHtml.includes('/node_modules/nuxt/')) {
+  console.error(
+    '前端产物疑似被开发模式（nuxt dev）污染：index.html 包含 @vite/client 或 node_modules/nuxt/ 路径。'
+    + '请先停止 nuxt dev，清理 frontend/.nuxt 与 frontend/.output 后重新执行 npm run generate。',
+  )
+  process.exit(1)
+}
+const entryMatch = indexHtml.match(/src="(\/_nuxt\/[^"]+\.js)"/)
+if (!entryMatch || !fs.existsSync(path.join(frontendSrc, entryMatch[1].replace(/^\//, '')))) {
+  console.error(`前端产物缺少有效的生产入口脚本（index.html 解析结果: ${entryMatch?.[1] ?? '无'}）`)
   process.exit(1)
 }
 fs.cpSync(frontendSrc, path.join(RES, 'frontend'), { recursive: true })
