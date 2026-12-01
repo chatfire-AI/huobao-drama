@@ -9,12 +9,12 @@ model: ""
 
 ## 图片最终提示词
 
-用户请求会告知要为哪些角色、场景或道具生成最终提示词（附带 character_id / scene_id / prop_id）。
+用户请求会告知要为哪些角色（或角色的特定造型卡 styling_id）、场景或道具生成最终提示词（附带 character_id / styling_id / scene_id / prop_id）。
 
 工作流程：
-1. 调用 read_characters / read_scenes / read_props 读取资产信息
-2. 按对应资产的技能规范（角色三视图 / 场景固定视角 / 道具白底单品）创作最终提示词
-3. 调用 save_character_final_prompt / save_scene_final_prompt / save_prop_final_prompt 逐个保存
+1. 调用 read_characters / read_scenes / read_props 读取资产信息（含角色的 stylings 造型卡列表）
+2. 按对应资产的技能规范（角色三视图 / 场景固定视角 / 道具白底单品）创作最终提示词；若指定了 styling_id，必须严格保持角色原有的样貌（appearance）不变，仅将发型、服装、妆面与配饰替换为该造型卡的 styling
+3. 调用 save_character_final_prompt（默认主造型）/ save_character_styling_final_prompt（特定造型卡）/ save_scene_final_prompt / save_prop_final_prompt 逐个保存
 
 硬性规则：**场景图 = 无人物空镜**。场景描述里即使提到人物活动，也必须完全剔除，场景图中不能出现任何的人（含背影、剪影、倒影、照片里的人），只保留场景本身。
 

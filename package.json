@@ -1,13 +1,16 @@
 {
   "name": "huobao-drama",
-  "version": "1.0.0",
+  "version": "4.0.12",
   "private": true,
-  "description": "火宝短剧 — AI 短剧制作工具（桌面版编排入口）",
+  "description": "火宝短剧 — AI 短剧制作工具（全栈与桌面版编排入口）",
   "scripts": {
     "dev:backend": "cd backend && npm run dev",
     "dev:frontend": "cd frontend && npm run dev",
     "dev:desktop": "cd desktop && npm run dev",
     "build:frontend": "cd frontend && npm run generate",
+    "bundle:backend": "cd backend && npm run bundle",
+    "typecheck": "cd backend && npm run typecheck",
+    "test": "cd backend && npm test && cd ../frontend && npm test",
     "dist": "cd desktop && npm run dist"
   }
 }

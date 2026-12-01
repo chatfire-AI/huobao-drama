@@ -65,6 +65,21 @@ export const characters = sqliteTable('characters', {
   deletedAt: text('deleted_at'),
 })
 
+export const characterStylings = sqliteTable('character_stylings', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  dramaId: integer('drama_id').notNull(),
+  characterId: integer('character_id').notNull(),
+  name: text('name').notNull(),
+  styling: text('styling'),
+  finalPrompt: text('final_prompt'),
+  imageUrl: text('image_url'),
+  localPath: text('local_path'),
+  sortOrder: integer('sort_order').default(0),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+  deletedAt: text('deleted_at'),
+})
+
 // Episode-Character many-to-many
 export const episodeCharacters = sqliteTable('episode_characters', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -142,6 +157,7 @@ export const storyboards = sqliteTable('storyboards', {
 export const storyboardCharacters = sqliteTable('storyboard_characters', {
   storyboardId: integer('storyboard_id').notNull(),
   characterId: integer('character_id').notNull(),
+  stylingId: integer('styling_id'),
 }, (table) => [
   primaryKey({ columns: [table.storyboardId, table.characterId] }),
 ])
@@ -211,6 +227,7 @@ export const sysTask = sqliteTable('sys_task', {
   dramaId: integer('drama_id'),
   sceneId: integer('scene_id'),
   characterId: integer('character_id'),
+  stylingId: integer('styling_id'),
   propId: integer('prop_id'),
   provider: text('provider'),
   prompt: text('prompt'),
@@ -221,6 +238,7 @@ export const sysTask = sqliteTable('sys_task', {
   taskId: text('task_id'),
   resultUrl: text('result_url'),
   localPath: text('local_path'),
+  costInfo: text('cost_info'),
   status: text('status').default('processing'),
   errorMsg: text('error_msg'),
   createdAt: text('created_at').notNull(),
@@ -294,4 +312,14 @@ export const appSettings = sqliteTable('app_settings', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),
   updatedAt: text('updated_at').notNull(),
+})
+
+export const episodeSnapshots = sqliteTable('episode_snapshots', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  dramaId: integer('drama_id').notNull(),
+  episodeId: integer('episode_id').notNull(),
+  snapshotType: text('snapshot_type').notNull(), // 'script' | 'storyboards'
+  label: text('label'),
+  payload: text('payload').notNull(),
+  createdAt: text('created_at').notNull(),
 })

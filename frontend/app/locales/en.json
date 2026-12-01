@@ -904,6 +904,25 @@
       "transferring": "Video generated; transferring",
       "awaitingDelivery": "Video generated; awaiting delivery",
       "restoreHint": "Recover the existing task instead of generating again"
+    },
+    "styling": {
+      "defaultTab": "Default Look",
+      "addCard": "Add Styling Card",
+      "addShort": "Look",
+      "countBadge": "{n} looks",
+      "namePlaceholder": "Styling name (e.g. Evening Gown / Battle-Damaged)",
+      "nameLabel": "Styling Card Name",
+      "deleteCard": "Delete Styling Card",
+      "confirmDeleteCard": "Delete styling card “{name}”? Shots using it will fall back to the default look.",
+      "created": "Added styling card “{name}”",
+      "deleted": "Styling card deleted",
+      "nameRequired": "Please enter a styling card name",
+      "anchorReady": "Anchored to base portrait (locks face & build automatically)",
+      "anchorPending": "Generate the Default Look first to lock facial identity via reference image",
+      "sharedAppearanceLabel": "Core Appearance (shared facial features & build across looks)",
+      "variantStylingLabel": "This Look's Styling (hair / outfit / makeup / accessories)",
+      "shotSelectTitle": "Switch character styling card for this shot",
+      "pendingShort": "pending"
     }
   },
   "errors": {

@@ -1,241 +1,70 @@
 <template>
   <div class="studio" v-if="drama">
-    <header class="studio-topbar">
-      <div class="studio-topbar-main">
-        <button class="back-btn topbar-back" @click="navigateTo(`/drama/${dramaId}`)">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>
-          </svg>
-          {{ t('episode.topbar.back') }}
-        </button>
-        <div class="studio-identity">
-          <h1 class="studio-title">{{ drama.title }}</h1>
-          <span class="studio-episode-chip">{{ t('episode.topbar.episodeN', { n: episodeNumber }) }}</span>
-          <div class="studio-meta-row">
-            <span class="studio-meta-pill">{{ currentSubStageLabel }}</span>
-            <span class="studio-meta-pill is-progress">{{ pipelineProgress }}/{{ pipelineTotal }}</span>
-            <span class="studio-meta-inline">{{ t('episode.topbar.meta', { roles: chars.length, shots: sbs.length }) }}</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="studio-topbar-side">
-        <div class="studio-model-picks">
-          <ModelSelect
-            v-if="textModelOptions.length"
-            v-model="chatModel"
-            :label="t('common.serviceType.text')"
-            :options="textModelOptions"
-            :default-label="t('episode.model.defaultWith', { model: textModelOptions[0].model })"
-            :show-config="textModelMultiCfg"
-          />
-          <ModelSelect
-            v-if="imageModelOptions.length"
-            v-model="imageModel"
-            :label="t('common.serviceType.image')"
-            :options="imageModelOptions"
-            :default-label="t('episode.model.defaultWith', { model: imageModelOptions[0].model })"
-            :show-config="imageModelMultiCfg"
-          />
-          <ModelSelect
-            v-if="videoModelOptions.length"
-            v-model="videoModel"
-            :label="t('common.serviceType.video')"
-            :options="videoModelOptions"
-            :default-label="t('episode.model.defaultWith', { model: videoModelOptions[0].model })"
-            :show-config="videoModelMultiCfg"
-          />
-          <ModelSelect
-            v-model="episodeResolution"
-            :label="t('episode.topbar.resolution')"
-            :options="resolutionOptions"
-            hide-default
-          />
-        </div>
-        <div class="studio-actions">
-          <LocaleSwitcher />
-          <button class="btn btn-icon tour-help-btn" :title="t('tour.helpTitle')" @click="startTour('episode', EPISODE_TOUR, t)">
-            <CircleHelp :size="14" :stroke-width="1.8" />
-          </button>
-          <button class="btn" @click="refresh">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-            {{ t('common.refresh') }}
-          </button>
-          <button class="btn task-drawer-trigger" @click="openTaskDrawer">
-            <ListTodo :size="12" />
-            {{ t('episode.topbar.tasks') }}
-            <span v-if="genTaskActiveCount" class="task-drawer-badge">{{ genTaskActiveCount }}</span>
-          </button>
-        </div>
-      </div>
-    </header>
+    <StudioTopbar
+      :drama-title="drama.title"
+      :episode-number="episodeNumber"
+      :active-stage="activeMainStage"
+      :current-sub-stage-label="currentSubStageLabel"
+      :pipeline-progress="pipelineProgress"
+      :pipeline-total="pipelineTotal"
+      :role-count="chars.length"
+      :shot-count="sbs.length"
+      v-model:chat-model="chatModel"
+      v-model:image-model="imageModel"
+      v-model:video-model="videoModel"
+      v-model:episode-resolution="episodeResolution"
+      :text-model-options="textModelOptions"
+      :image-model-options="imageModelOptions"
+      :video-model-options="videoModelOptions"
+      :resolution-options="resolutionOptions"
+      :text-model-multi-cfg="textModelMultiCfg"
+      :image-model-multi-cfg="imageModelMultiCfg"
+      :video-model-multi-cfg="videoModelMultiCfg"
+      :active-task-count="genTaskActiveCount"
+      @back="navigateTo(`/drama/${dramaId}`)"
+      @start-tour="startTour('episode', EPISODE_TOUR, t)"
+      @refresh="refresh"
+      @open-tasks="openTaskDrawer"
+    />
 
     <div class="studio-body">
-    <!-- ========== LEFT SIDEBAR ========== -->
-    <aside class="sidebar" :class="{ collapsed: sidebarCollapsed }">
-      <nav class="pipeline">
-        <div
-          v-for="section in sidebarSections"
-          :key="section.id"
-          :class="['pipe-section', 'is-' + sectionState(section.id)]"
-        >
-          <div class="pipe-section-label">
-            <span v-if="sectionState(section.id) !== 'none'" class="pipe-section-state">
-              <svg v-if="sectionState(section.id) === 'done'" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg>
-              <span v-else-if="sectionState(section.id) === 'active'" class="pipe-section-pulse" />
-              <span v-else class="pipe-section-dot" />
-            </span>
-            <span>{{ section.label }}</span>
-            <span v-if="sectionState(section.id) === 'active'" class="pipe-section-tag">{{ t('episode.sidebar.inProgress') }}</span>
-          </div>
-          <button
-            v-for="item in section.items"
-            :key="item.key"
-            :class="['pipe-item pipe-item-sub', {
-              active: activeSubStepKey === item.key,
-              done: sectionState(section.id) === 'done',
-              doing: sectionState(section.id) === 'active',
-            }]"
-            :title="sidebarCollapsed ? item.label : undefined"
-            @click="goSubStep(item.key)"
-          >
-            <span class="pipe-icon" :class="sectionState(section.id) === 'done' ? 'icon-done' : activeSubStepKey === item.key ? 'icon-active' : ''">
-              <!-- 收起态：始终显示步骤图标，进行中用右上角小脉冲点表达 -->
-              <template v-if="sidebarCollapsed">
-                <component :is="item.icon" :size="12" />
-                <span v-if="sectionState(section.id) === 'active'" class="pipe-mini-pulse" />
-              </template>
-              <svg v-else-if="sectionState(section.id) === 'done'" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg>
-              <span v-else-if="sectionState(section.id) === 'active'" class="pipe-item-pulse" />
-              <component v-else :is="item.icon" :size="11" />
-            </span>
-            <span class="pipe-copy">
-              <span class="pipe-label">{{ item.label }}</span>
-              <span v-if="item.desc" class="pipe-sub">{{ item.desc }}</span>
-            </span>
-          </button>
-        </div>
-      </nav>
-
-      <!-- Bottom: 收起/展开 + Stage marquee + Refresh -->
-      <div class="sidebar-bottom">
-        <button
-          type="button"
-          class="sidebar-toggle"
-          :title="t(sidebarCollapsed ? 'episode.sidebar.expand' : 'episode.sidebar.collapse')"
-          @click="toggleSidebar"
-        >
-          <svg class="sidebar-toggle-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-          <span v-if="!sidebarCollapsed">{{ t('episode.sidebar.collapse') }}</span>
-        </button>
-        <!-- 步骤跑马灯：四段主流程进度，当前段流动光效，点击段可跳转 -->
-        <div class="sidebar-progress">
-          <div class="sidebar-progress-head">
-            <span class="sidebar-progress-title">{{ currentStageLabel }}</span>
-            <span class="sidebar-progress-count">{{ currentMainIdx + 1 }}/{{ mainProgressSteps.length }}</span>
-          </div>
-          <div class="sidebar-progress-track">
-            <button
-              v-for="(s, i) in mainProgressSteps"
-              :key="s.id"
-              type="button"
-              :class="['sidebar-progress-seg', { done: i < currentMainIdx || mainStageDone(s.id), current: i === currentMainIdx }]"
-              :title="s.label"
-              @click="goMainStage(s.id)"
-            ><span class="sidebar-progress-seg-fill" /></button>
-          </div>
-          <div class="sidebar-progress-labels">
-            <span
-              v-for="(s, i) in mainProgressSteps"
-              :key="s.id"
-              :class="{ on: i === currentMainIdx, done: i < currentMainIdx || mainStageDone(s.id) }"
-            >{{ s.label }}</span>
-          </div>
-        </div>
-        <button class="refresh-btn" @click="refresh">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-          {{ t('episode.sidebar.refreshData') }}
-        </button>
-      </div>
-    </aside>
-
-    <!-- ========== MAIN CONTENT ========== -->
-    <main class="main">
-      <!-- ===== SCRIPT PANEL ===== -->
-      <div v-if="panel === 'script'" class="content-panel">
-        <!-- Step 0: Raw Content -->
-        <div v-if="scriptStep === 0" class="step-editor">
-          <div class="step-toolbar">
-            <div class="toolbar-left">
-              <div class="step-indicator">
-                <span class="step-num">01</span>
-                <span class="step-name">{{ t('episode.script.raw') }}</span>
-              </div>
-            </div>
-            <div class="toolbar-right">
-              <span v-if="rawLen" class="char-count">{{ t('episode.script.charCount', { n: rawLen }) }}</span>
-              <button class="btn btn-sm" @click="saveRaw(); toast.success(t('episode.script.saved'))">
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-                {{ t('common.save') }}
-              </button>
-            </div>
-          </div>
-          <textarea
-            class="fill-textarea"
-            v-model="localRaw"
-            :placeholder="t('episode.script.rawPlaceholder')"
-          />
-        </div>
-
-        <!-- Step 1: Rewrite -->
-        <div v-else-if="scriptStep === 1" class="step-editor">
-          <div class="step-toolbar">
-            <div class="toolbar-left">
-              <div class="step-indicator">
-                <span class="step-num">02</span>
-                <span class="step-name">{{ t('episode.script.rewrite') }}</span>
-              </div>
-            </div>
-            <div class="toolbar-right">
-              <span v-if="scriptLen" class="char-count">{{ t('episode.script.charCount', { n: scriptLen }) }}</span>
-              <button v-if="rawContent" class="btn btn-sm" @click="skipRewrite">
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/><path d="M13 18l6-6-6-6"/></svg>
-                {{ t('episode.script.skipRewrite') }}
-              </button>
-              <button v-if="scriptContent" class="btn btn-sm" @click="doRewrite" :disabled="rn">
-                <Loader2 v-if="rn && rt === 'script_rewriter'" :size="11" class="animate-spin" />
-                <svg v-else width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
-                {{ t('episode.script.rewriteAgain') }}
-              </button>
-            </div>
-          </div>
-
-          <div v-if="!scriptContent && !rn" class="step-empty">
-            <div class="empty-visual">
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
-                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/>
-              </svg>
-            </div>
-            <div class="empty-title">{{ t('episode.script.emptyTitle') }}</div>
-            <div class="empty-desc">{{ t('episode.script.emptyDesc') }}</div>
-            <div class="step-empty-actions">
-              <button class="btn btn-primary" @click="doRewrite">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                {{ t('episode.script.startRewrite') }}
-              </button>
-              <button class="btn" @click="skipRewrite">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/><path d="M13 18l6-6-6-6"/></svg>
-                {{ t('episode.script.skipRewrite') }}
-              </button>
-            </div>
-          </div>
-          <div v-else-if="rn && rt === 'script_rewriter'" class="step-loading">
-            <Loader2 :size="24" class="animate-spin" style="color:var(--accent)" />
-            <div class="loading-text">{{ t('episode.script.rewriting') }}</div>
-          </div>
-          <textarea v-else class="fill-textarea" v-model="localScript" :placeholder="t('episode.script.scriptPlaceholder')" />
-        </div>
-      </div>
+      <StudioSidebar
+        :collapsed="sidebarCollapsed"
+        :sections="sidebarSections"
+        :active-sub-step-key="activeSubStepKey"
+        :current-stage-label="currentStageLabel"
+        :current-main-idx="currentMainIdx"
+        :main-progress-steps="mainProgressSteps"
+        :section-state="sectionState"
+        :main-stage-done="mainStageDone"
+        @toggle-collapse="toggleSidebar"
+        @select-sub-step="goSubStep"
+        @select-main-stage="goMainStage"
+        @refresh="refresh"
+      />
+      <!-- ========== MAIN CONTENT ========== -->
+      <main class="main">
+      <StageScriptPanel
+        v-if="panel === 'script'"
+        :script-step="scriptStep"
+        :episode-id="epId"
+        v-model:local-raw="localRaw"
+        v-model:local-script="localScript"
+        :raw-content="rawContent"
+        :script-content="scriptContent"
+        :raw-len="rawLen"
+        :script-len="scriptLen"
+        :running="rn"
+        :running-type="rt"
+        :agent-step-label="agentStepLabel"
+        @save-raw="saveRaw(); toast.success(t('episode.script.saved'))"
+        @save-script="saveScr(); toast.success(t('episode.script.saved'))"
+        @next-step="saveScr(); goMainStage('assets')"
+        @skip-rewrite="skipRewrite"
+        @rewrite="doRewrite"
+        @abort="abortAgent"
+        @open-snapshots="openSnapshots('script')"
+      />
 
       <!-- ===== PRODUCTION PANEL ===== -->
       <div v-else-if="panel === 'production'" class="content-panel">
@@ -250,13 +79,29 @@
         </div>
 
         <template v-else>
-          <!-- 制作子步骤导航（资产/分镜拆分/视频生成）由左侧栏承担，顶部不再重复展示 -->
-          <!-- Sub: Assets -->
+          <!-- Sub: Assets (Step 2) -->
           <div v-if="prodTab === 'assets'" class="prod-content">
-            <div class="prod-section-bar">
-              <span class="dim" style="font-size:12px">{{ t('episode.prod.assets') }}</span>
-              <span class="tag mono">{{ t('episode.prod.readyCount', { ready: assetReadyCount, total: assetTotalCount }) }}</span>
-              <div class="ml-auto flex gap-1 asset-bar-actions">
+            <div class="wizard-step-bar">
+              <div class="wizard-step-info">
+                <span class="wizard-badge">STEP 02</span>
+                <h2 class="wizard-step-title">{{ locale.startsWith('zh') ? '角色、场景与道具' : t('episode.prod.assets') }}</h2>
+                <span class="tag mono">{{ t('episode.prod.readyCount', { ready: assetReadyCount, total: assetTotalCount }) }}</span>
+                <div class="seg asset-cat-seg">
+                  <button type="button" class="seg-item" :class="{ on: assetCategoryFilter === 'all' }" @click="assetCategoryFilter = 'all'">
+                    {{ t('index.status.all') }}
+                  </button>
+                  <button type="button" class="seg-item" :class="{ on: assetCategoryFilter === 'character' }" @click="assetCategoryFilter = 'character'">
+                    {{ t('common.role') }} ({{ visualChars.length }})
+                  </button>
+                  <button type="button" class="seg-item" :class="{ on: assetCategoryFilter === 'scene' }" @click="assetCategoryFilter = 'scene'">
+                    {{ t('common.scene') }} ({{ scenes.length }})
+                  </button>
+                  <button type="button" class="seg-item" :class="{ on: assetCategoryFilter === 'prop' }" @click="assetCategoryFilter = 'prop'">
+                    {{ t('common.prop') }} ({{ propItems.length }})
+                  </button>
+                </div>
+              </div>
+              <div class="wizard-step-actions asset-bar-actions">
                 <button
                   v-for="et in EXTRACT_TARGETS"
                   :key="et.key"
@@ -281,6 +126,11 @@
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                   {{ t('episode.prod.batchProp') }}
                 </button>
+                <span class="asset-bar-divider" />
+                <button type="button" class="btn btn-primary btn-sm" @click="goMainStage('videos')">
+                  {{ locale.startsWith('zh') ? '下一步：分镜与视频' : t('episode.prod.videos') }}
+                  <ArrowRight :size="14" />
+                </button>
               </div>
             </div>
             <div v-if="extractingTargets.length && !chars.length && !scenes.length && !propItems.length" class="step-loading">
@@ -300,6 +150,7 @@
               </button>
             </div>
             <template v-else>
+            <template v-if="assetCategoryFilter === 'all' || assetCategoryFilter === 'character'">
             <div class="asset-section-title">
               {{ t('common.role') }}
               <button class="asset-add-btn" @click="openAssetCreate('character')"><Plus :size="11" /> {{ t('common.add') }}</button>
@@ -340,6 +191,7 @@
                         <div class="character-name-row">
                           <strong class="character-name">{{ c.name }}</strong>
                           <span class="tag">{{ c.role || t('common.role') }}</span>
+                          <span v-if="c.stylings?.length" class="tag tag-accent">{{ t('episode.styling.countBadge', { n: c.stylings.length + 1 }) }}</span>
                         </div>
                         <div class="character-visual-summary" :title="characterVisualSummary(c)">
                           <span>{{ t('episode.asset.appearance') }}{{ characterAppearanceValue(c) }}</span>
@@ -357,16 +209,47 @@
                       </button>
                     </div>
                   </div>
+                  <div class="character-styling-strip" @click.stop>
+                    <button
+                      type="button"
+                      class="character-styling-pill is-default"
+                      @click="openAssetDetail('character', c, null)"
+                    >
+                      <span :class="['dot', (c.image_url || c.imageUrl) ? 'ok' : (isPendingCharImage(c.id) ? 'pending' : '')]" />
+                      <span>{{ t('episode.styling.defaultTab') }}</span>
+                    </button>
+                    <button
+                      v-for="st in (c.stylings || [])"
+                      :key="st.id"
+                      type="button"
+                      class="character-styling-pill"
+                      @click="openAssetDetail('character', c, st.id)"
+                    >
+                      <span :class="['dot', (st.image_url || st.imageUrl) ? 'ok' : (isPendingStylingImage(st.id) ? 'pending' : '')]" />
+                      <span>{{ st.name }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="character-styling-pill is-add"
+                      :title="t('episode.styling.addCard')"
+                      @click="openAssetDetail('character', c, null)"
+                    >
+                      <Plus :size="10" />
+                      <span>{{ t('episode.styling.addShort') }}</span>
+                    </button>
+                  </div>
                   <div class="asset-final-prompt" :title="c.final_prompt || c.finalPrompt || ''">
                     <span class="afp-label">{{ t('episode.asset.finalPromptTurnaround') }}</span>
                     <span :class="['afp-text', !(c.final_prompt || c.finalPrompt) && 'dim']">{{ c.final_prompt || c.finalPrompt || t('episode.asset.finalPromptAutoTurnaround') }}</span>
                   </div>
                   <CharacterVoice :character="c" @updated="updateCharacterVoice" />
                 </div>
-              </article>
+            </article>
             </div>
             </template>
+            </template>
 
+            <template v-if="assetCategoryFilter === 'all' || assetCategoryFilter === 'scene'">
             <div class="asset-section-title">
               {{ t('common.scene') }}
               <button class="asset-add-btn" @click="openAssetCreate('scene')"><Plus :size="11" /> {{ t('common.add') }}</button>
@@ -422,7 +305,9 @@
               </div>
             </div>
             </template>
+            </template>
 
+            <template v-if="assetCategoryFilter === 'all' || assetCategoryFilter === 'prop'">
             <div class="asset-section-title">
               {{ t('common.prop') }}
               <button class="asset-add-btn" @click="openAssetCreate('prop')"><Plus :size="11" /> {{ t('common.add') }}</button>
@@ -480,35 +365,37 @@
             </div>
             <div v-else class="asset-props-empty">{{ t('episode.asset.propsEmpty') }}</div>
             </template>
+            </template>
           </div>
 
-          <!-- Sub: Video Production（分镜拆分 + 视频生成 合并） -->
-          <div v-if="prodTab === 'videos'" class="prod-content">
-            <div class="prod-section-bar">
-              <span class="dim" style="font-size:12px">{{ t('episode.prod.videos') }}</span>
-              <span class="tag mono">{{ t('episode.sb.segmentStat', { n: sbs.length, dur: totalDuration }) }}</span>
-              <span class="tag mono" :title="t('episode.vid.aspectRatio')">{{ dramaAspectRatio }}</span>
-              <div class="ml-auto flex gap-1">
+          <!-- Sub: Video Production (Step 3) -->
+          <div v-if="prodTab === 'videos'" class="prod-content prod-videos-panel">
+            <div class="wizard-step-bar">
+              <div class="wizard-step-info">
+                <span class="wizard-badge">STEP 03</span>
+                <h2 class="wizard-step-title">{{ locale.startsWith('zh') ? '分镜拆解与视频生成' : t('episode.prod.videos') }}</h2>
+                <span class="tag mono">{{ t('episode.sb.segmentStat', { n: sbs.length, dur: totalDuration }) }}</span>
+                <span class="tag mono" :title="t('episode.vid.aspectRatio')">{{ dramaAspectRatio }}</span>
+                <span v-if="rn && rt === 'storyboard_breaker' && agentStepLabel" class="tag tag-accent">{{ agentStepLabel }}</span>
+              </div>
+              <div class="wizard-step-actions">
+                <button v-if="epId" class="btn btn-sm" @click="openSnapshots('storyboards')">
+                  <History :size="11" />
+                  {{ locale.startsWith('zh') ? '分镜快照' : 'Snapshots' }}
+                </button>
                 <button class="btn btn-sm" :disabled="rn" @click="doBreakdown">
                   <Loader2 v-if="rt === 'storyboard_breaker'" :size="11" class="animate-spin" />
                   <svg v-else width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                   {{ sbs.length ? t('episode.sb.rebreak') : t('episode.sb.startBreak') }}
                 </button>
-                <button class="btn btn-sm" :disabled="videoPromptBatch.running || !sbs.length" @click="batchVideoPrompts">
-                  <Loader2 v-if="videoPromptBatch.running" :size="11" class="animate-spin" />
-                  <svg v-else width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-                  {{ videoPromptBatch.running ? t('episode.sb.promptProgress', { done: videoPromptBatch.completed, total: videoPromptBatch.total }) : (videoSelectMode && selectedVideoSbIds.length ? t('episode.sb.promptSelected', { n: selectedVideoSbIds.length }) : t('episode.sb.batchPrompts')) }}
-                </button>
                 <button v-if="recoverableVideoCount" class="btn btn-sm video-retry-failed" @click="retryFailedVideos">
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
                   {{ t('episode.recovery.restoreFailed', { n: recoverableVideoCount }) }}
                 </button>
-                <button class="btn btn-sm" :class="{ 'is-on': videoSelectMode }" @click="toggleVideoSelectMode">
-                  {{ videoSelectMode ? t('episode.vid.selectDone', { n: selectedVideoSbIds.length }) : t('episode.vid.select') }}
-                </button>
-                <button class="btn btn-sm" :disabled="!sbs.length" @click="batchVideos">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
-                  {{ videoSelectMode && selectedVideoSbIds.length ? t('episode.vid.batchSelected', { n: selectedVideoSbIds.length }) : t('episode.vid.batchVideos') }}
+                <span class="asset-bar-divider" />
+                <button type="button" class="btn btn-primary btn-sm" :disabled="!sbs.length" @click="goMainStage('export')">
+                  {{ locale.startsWith('zh') ? '下一步：合成导出' : t('episode.stage.mergeExport') }}
+                  <ArrowRight :size="14" />
                 </button>
               </div>
             </div>
@@ -525,294 +412,640 @@
                 {{ t('episode.sb.startBreak') }}
               </button>
             </div>
-            <div v-else class="video-task-workbench has-player" :style="{ '--vleft': videoLeftW + 'px', '--vright': videoRightW + 'px' }">
-              <section class="video-task-list">
-                <div class="video-task-head">
-                <div>
-                  <div class="video-task-title">{{ t('episode.vid.listTitle') }}</div>
-                  <div class="video-task-meta">{{ videoListFilter ? t('episode.vid.listMetaFiltered', { n: videoTaskRows.length, total: allVideoTaskRows.length }) : t('episode.vid.listMeta', { n: videoTaskRows.length }) }}</div>
-                </div>
-                <div class="video-task-metrics">
-                  <button type="button" class="video-task-metric is-pending" :class="{ on: videoListFilter === 'pending' }" @click="toggleVideoFilter('pending')">{{ t('episode.vid.metricPending', { n: pendingVideoIds.length }) }}</button>
-                  <button type="button" class="video-task-metric is-done" :class="{ on: videoListFilter === 'done' }" @click="toggleVideoFilter('done')">{{ t('episode.vid.metricDone', { n: videoTaskDoneCount }) }}</button>
-                  <button type="button" class="video-task-metric is-failed" :class="{ on: videoListFilter === 'failed' }" @click="toggleVideoFilter('failed')">{{ t('episode.vid.metricFailed', { n: videoTaskFailedCount }) }}</button>
-                </div>
-                </div>
-                <div v-if="videoSelectMode" class="shot-quick-actions video-quick-actions">
-                  <button class="shot-quick-btn" @click="toggleSelectAllVideos">{{ t('episode.sb.selectAll') }}</button>
-                  <button class="shot-quick-btn" @click="selectMissingVideos">{{ t('episode.vid.selectMissing') }}</button>
-                  <button class="shot-quick-btn" @click="selectedVideoSbIds = []">{{ t('episode.sb.clear') }}</button>
-                </div>
-                <div class="video-task-table">
-                <div
-                  v-for="task in videoTaskRows"
-                  :key="task.id"
-                  :class="['video-task-row', 'is-' + videoTaskState(task.storyboard), { active: !videoSelectMode && selectedSb?.id === task.storyboard.id, 'is-selected': videoSelectMode && isVideoSbSelected(task.id) }]"
-                  role="button"
-                  tabindex="0"
-                  @click="onVideoTaskRowClick(task.storyboard)"
-                  @keydown.enter.prevent="onVideoTaskRowClick(task.storyboard)"
-                  @keydown.space.prevent="onVideoTaskRowClick(task.storyboard)"
-                >
-                  <div class="video-task-preview">
-                    <span
-                      v-if="videoSelectMode"
-                      class="shot-check video-task-check"
-                      :class="{ on: isVideoSbSelected(task.id) }"
-                    >
-                      <svg v-if="isVideoSbSelected(task.id)" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-                    </span>
-                    <video
-                      v-if="hasVid(task.storyboard)"
-                      :src="'/' + getVideoUrl(task.storyboard)"
-                      :poster="posterOf('/' + getVideoUrl(task.storyboard)) || undefined"
-                      preload="none"
-                      playsinline
-                      muted
-                      tabindex="-1"
-                    />
-                    <div v-else class="video-task-empty">
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+            <div v-else class="video-task-workbench studio-split-workbench has-player">
+              <!-- Left Rail: Compact Batch Shot List + Bound Avatars + Sticky Batch Dock -->
+              <aside class="shot-rail-panel">
+                <header class="shot-rail-head">
+                  <div class="shot-rail-title-row">
+                    <div class="shot-rail-title-group">
+                      <span class="shot-rail-title">{{ locale.startsWith('zh') ? '分镜' : t('episode.vid.listTitle') }}</span>
+                      <span class="shot-rail-meta mono">{{ allVideoTaskRows.length }}·{{ totalDuration }}s</span>
                     </div>
-                    <span class="video-task-index">#{{ String(task.index + 1).padStart(2, '0') }}</span>
-                  </div>
-                  <div class="video-task-main">
-                    <div class="video-task-line">
-                      <strong class="video-task-name">{{ task.title }}</strong>
-                    </div>
-                    <div class="video-task-meta-line">
-                      <span :class="['video-task-state', 'is-' + videoTaskState(task.storyboard)]">
-                        <i :class="['dot', videoTaskState(task.storyboard) === 'done' && 'ok', videoTaskState(task.storyboard) === 'pending' && 'pending']" />{{ videoTaskStatusLabel(task.storyboard) }}
-                      </span>
-                      <span class="video-task-sep">·</span>
-                      <span>{{ task.duration }}s</span>
-                      <template v-if="task.meta">
-                        <span class="video-task-sep">·</span>
-                        <span class="video-task-loc truncate">{{ task.meta }}</span>
-                      </template>
-                    </div>
-                    <div v-if="task.error" class="video-task-error" :title="task.error">
-                      {{ videoErrorLabel(task.id, task.error) }}
-                      <div class="flex gap-2">
-                        <button class="btn btn-sm" @click.stop="copyVideoDiagnostics(task.id)">{{ t('episode.recovery.diagnostics') }}</button>
-                        <button v-if="canRecoverVideo(task.id)" class="btn btn-sm" @click.stop="genVid(task.storyboard, { forceNew: true })">{{ t('episode.recovery.newGeneration') }}</button>
-                      </div>
-                      <div v-if="videoModerationHint(task.error)" class="video-task-error-hint">{{ videoModerationHint(task.error) }}</div>
-                    </div>
-                  </div>
-                  <button
-                    class="btn btn-icon btn-sm video-task-action"
-                    :title="videoTaskActionLabel(task.storyboard)"
-                    :disabled="videoTaskState(task.storyboard) === 'pending'"
-                    @click.stop="genVid(task.storyboard)"
-                  >
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
-                  </button>
-                </div>
-                </div>
-              </section>
-
-              <div v-if="selectedSb" class="video-task-side">
-              <div class="video-main-col">
-              <div class="video-main-scroll">
-                <div class="video-main-grid">
-                  <section class="video-inspector-section">
-                    <span class="video-inspector-label">{{ t('episode.sb.descSection') }}</span>
-                    <label class="field">
-                      <span class="field-label">{{ t('episode.sb.descLabel') }} <span class="dim">({{ t('episode.sb.descHint') }})</span></span>
-                      <textarea :value="selectedSb.description || ''" class="textarea" rows="7" @blur="updateField(selectedSb, 'description', $event.target.value)" :placeholder="t('episode.sb.descPlaceholder')" />
-                    </label>
-                    <label class="field">
-                      <span class="field-label">{{ t('episode.sb.atmosphere') }}</span>
-                      <textarea :value="selectedSb.atmosphere || ''" class="textarea" rows="2" @blur="updateField(selectedSb, 'atmosphere', $event.target.value)" :placeholder="t('episode.sb.atmospherePlaceholder')" />
-                    </label>
-                  </section>
-
-                  <section class="video-inspector-section">
-                    <div class="video-inspector-prompt-head">
-                      <span class="video-inspector-label">{{ t('episode.ref.title') }}</span>
-                      <span class="tag mono">{{ t('episode.ref.boundCount', { bound: refBindableAssets.filter(a => a.bound).length, total: refBindableAssets.length }) }}</span>
-                    </div>
-                    <div class="storyboard-ref-list is-embedded">
-                      <template v-for="g in REF_KINDS" :key="g.kind">
-                        <div v-if="refBindableAssets.filter(a => a.kind === g.kind).length" class="storyboard-ref-group">
-                          <div class="storyboard-ref-group-label">{{ g.label }}</div>
-                          <div
-                            v-for="asset in refBindableAssets.filter(a => a.kind === g.kind)"
-                            :key="asset.key"
-                            :class="['storyboard-ref-item', { bound: asset.bound }]"
-                            :title="asset.bound ? t('episode.ref.clickRemove') : t('episode.ref.clickAdd')"
-                            @click="toggleShotBind(selectedSb, asset)"
-                          >
-                            <button
-                              type="button"
-                              class="storyboard-ref-thumb"
-                              :disabled="!asset.ready"
-                              @click.stop="asset.ready && openImageViewer(assetImageSrc({ imageUrl: asset.imageUrl }), `${asset.name} ${asset.typeLabel}`)"
-                            >
-                              <img v-if="asset.ready" :src="thumbOf(assetImageSrc({ imageUrl: asset.imageUrl }))" class="previewable-image" loading="lazy" @error="thumbFallback($event, assetImageSrc({ imageUrl: asset.imageUrl }))" />
-                              <span v-else>{{ asset.kind === 'scene' ? t('episode.ref.shortScene') : asset.kind === 'prop' ? t('episode.ref.shortProp') : t('episode.ref.shortChar') }}</span>
-                            </button>
-                            <div class="storyboard-ref-main">
-                              <span class="storyboard-ref-name">{{ asset.name }}</span>
-                              <span class="storyboard-ref-meta">{{ asset.typeLabel }} · {{ asset.meta }}</span>
-                              <span :class="['storyboard-ref-state', asset.bound && asset.ready ? 'is-ready' : '']">
-                                {{ asset.bound ? (asset.ready ? t('episode.ref.usable') : t('episode.ref.notReady')) : t('episode.ref.unbound') }}
-                              </span>
-                              <button v-if="asset.bound && !asset.ready" type="button" class="storyboard-ref-goto" @click.stop="prodTab = 'assets'">{{ t('episode.ref.gotoGenerate') }}</button>
-                            </div>
-                          </div>
-                        </div>
-                      </template>
-                      <div v-if="!refBindableAssets.length" class="storyboard-ref-empty">{{ t('episode.ref.empty') }}</div>
-                    </div>
-                  </section>
-                </div>
-
-                  <section class="video-inspector-section">
-                    <div class="video-inspector-prompt-head">
-                      <span class="video-inspector-label video-inspector-label-hero">{{ t('episode.sb.videoPromptSection') }}</span>
-                      <button
-                        type="button"
-                        class="btn btn-sm"
-                        :disabled="videoPromptGeneratingIds.includes(selectedSb?.id) || videoPromptBatch.running"
-                        @click="genVideoPrompt(selectedSb)"
-                      >
-                        <Loader2 v-if="videoPromptGeneratingIds.includes(selectedSb?.id)" :size="11" class="animate-spin" />
-                        {{ (selectedSb.video_prompt || selectedSb.videoPrompt) ? t('episode.sb.regenPrompt') : t('episode.sb.aiGenerate') }}
+                    <div class="shot-rail-quick-inline">
+                      <button type="button" class="shot-inline-link" :class="{ on: selectedVideoSbIds.length === sbs.length && sbs.length > 0 }" @click="toggleSelectAllVideos">
+                        {{ selectedVideoSbIds.length === sbs.length && sbs.length > 0 ? (locale.startsWith('zh') ? '全不选' : 'None') : t('episode.sb.selectAll') }}
+                      </button>
+                      <button type="button" class="shot-inline-link" :disabled="!videoTaskTodoCount" @click="selectMissingVideos">
+                        {{ locale.startsWith('zh') ? '未生成' : 'Todo' }}
+                      </button>
+                      <button v-if="selectedVideoSbIds.length" type="button" class="shot-inline-link is-clear" @click="selectedVideoSbIds = []">
+                        {{ t('episode.sb.clear') }}
                       </button>
                     </div>
+                  </div>
+
+                  <div class="shot-rail-filters">
+                    <button
+                      type="button"
+                      class="shot-filter-pill"
+                      :class="{ on: videoListFilter === '' }"
+                      @click="videoListFilter = ''"
+                    >
+                      {{ locale.startsWith('zh') ? `全 ${allVideoTaskRows.length}` : `All ${allVideoTaskRows.length}` }}
+                    </button>
+                    <button
+                      type="button"
+                      class="shot-filter-pill is-todo"
+                      :class="{ on: videoListFilter === 'todo' }"
+                      @click="toggleVideoFilter('todo')"
+                    >
+                      {{ locale.startsWith('zh') ? `待 ${videoTaskTodoCount}` : `Todo ${videoTaskTodoCount}` }}
+                    </button>
+                    <button
+                      v-if="pendingVideoIds.length || videoListFilter === 'pending'"
+                      type="button"
+                      class="shot-filter-pill is-pending"
+                      :class="{ on: videoListFilter === 'pending' }"
+                      @click="toggleVideoFilter('pending')"
+                    >
+                      {{ locale.startsWith('zh') ? `中 ${pendingVideoIds.length}` : `Run ${pendingVideoIds.length}` }}
+                    </button>
+                    <button
+                      type="button"
+                      class="shot-filter-pill is-done"
+                      :class="{ on: videoListFilter === 'done' }"
+                      @click="toggleVideoFilter('done')"
+                    >
+                      {{ locale.startsWith('zh') ? `完 ${videoTaskDoneCount}` : `Done ${videoTaskDoneCount}` }}
+                    </button>
+                    <button
+                      v-if="videoTaskFailedCount || videoListFilter === 'failed'"
+                      type="button"
+                      class="shot-filter-pill is-failed"
+                      :class="{ on: videoListFilter === 'failed' }"
+                      @click="toggleVideoFilter('failed')"
+                    >
+                      {{ locale.startsWith('zh') ? `败 ${videoTaskFailedCount}` : `Fail ${videoTaskFailedCount}` }}
+                    </button>
+                  </div>
+                </header>
+
+                <div ref="timelineTrackEl" class="shot-rail-list">
+                  <div
+                    v-for="task in videoTaskRows"
+                    :key="task.id"
+                    :data-shot-id="task.id"
+                    :class="['shot-rail-item', 'is-' + videoTaskState(task.storyboard), {
+                      active: selectedSb?.id === task.storyboard.id,
+                      'is-checked': isVideoSbSelected(task.id),
+                      'is-playing': isSequencePlaying && selectedSb?.id === task.storyboard.id,
+                    }]"
+                    role="button"
+                    tabindex="0"
+                    @click="onVideoTaskRowClick(task.storyboard)"
+                    @keydown.enter.prevent="onVideoTaskRowClick(task.storyboard)"
+                    @keydown.space.prevent="onVideoTaskRowClick(task.storyboard)"
+                  >
+                    <button
+                      type="button"
+                      class="shot-rail-check"
+                      :class="{ on: isVideoSbSelected(task.id) }"
+                      :title="isVideoSbSelected(task.id) ? (locale.startsWith('zh') ? '取消勾选' : 'Uncheck') : (locale.startsWith('zh') ? '勾选用于批量生成或批量绑定' : 'Check for batch')"
+                      @click.stop="toggleVideoSbSelect(task.id)"
+                    >
+                      <svg v-if="isVideoSbSelected(task.id)" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                    </button>
+
+                    <div class="shot-rail-thumb">
+                      <video
+                        v-if="hasVid(task.storyboard)"
+                        :src="'/' + getVideoUrl(task.storyboard)"
+                        :poster="posterOf('/' + getVideoUrl(task.storyboard)) || undefined"
+                        preload="none"
+                        playsinline
+                        muted
+                        tabindex="-1"
+                      />
+                      <img
+                        v-else-if="getStoryboardScene(task.storyboard)?.image_url || getStoryboardScene(task.storyboard)?.imageUrl"
+                        :src="thumbOf(assetImageSrc(getStoryboardScene(task.storyboard)))"
+                        class="shot-rail-fallback-img"
+                        loading="lazy"
+                        alt=""
+                      />
+                      <div v-else class="shot-rail-empty">
+                        <Loader2 v-if="videoTaskState(task.storyboard) === 'pending'" :size="12" class="animate-spin" />
+                        <Film v-else :size="12" :stroke-width="1.5" />
+                      </div>
+                      <span v-if="hasVid(task.storyboard)" class="shot-rail-play-badge" aria-hidden="true">
+                        <Play :size="7" />
+                      </span>
+                    </div>
+
+                    <div class="shot-rail-body">
+                      <div class="shot-rail-body-top">
+                        <strong class="shot-rail-name">{{ locale.startsWith('zh') ? `分镜 ${String(task.index + 1).padStart(2, '0')}` : `#${String(task.index + 1).padStart(2, '0')}` }}</strong>
+                        <span class="shot-rail-dur-inline mono">{{ task.duration }}s</span>
+                        <span :class="['shot-rail-state', 'is-' + videoTaskState(task.storyboard)]">
+                          {{ videoTaskStatusLabel(task.storyboard) }}
+                        </span>
+                      </div>
+                      <div class="shot-rail-body-bottom">
+                        <span class="shot-rail-snippet truncate" :title="task.title">{{ cleanShotSnippet(task.title) }}</span>
+                        <span
+                          v-if="shotBoundAvatars(task.storyboard).length"
+                          class="shot-rail-ref-avatars"
+                          :title="shotBoundAvatars(task.storyboard).map(a => a.name).join(' · ')"
+                        >
+                          <span
+                            v-for="av in shotBoundAvatars(task.storyboard).slice(0, 3)"
+                            :key="av.key"
+                            :class="['shot-mini-avatar', 'is-' + av.kind]"
+                          >
+                            <img v-if="av.imageUrl" :src="thumbOf(assetImageSrc({ imageUrl: av.imageUrl }))" alt="" loading="lazy" />
+                            <span v-else>{{ av.short }}</span>
+                          </span>
+                          <span v-if="shotBoundAvatars(task.storyboard).length > 3" class="shot-mini-avatar-more mono">
+                            +{{ shotBoundAvatars(task.storyboard).length - 3 }}
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      class="shot-rail-gen-btn"
+                      :title="videoTaskActionLabel(task.storyboard)"
+                      :disabled="videoTaskState(task.storyboard) === 'pending'"
+                      @click.stop="genVid(task.storyboard)"
+                    >
+                      <Loader2 v-if="videoTaskState(task.storyboard) === 'pending'" :size="11" class="animate-spin" />
+                      <Play v-else :size="10" />
+                    </button>
+                  </div>
+
+                  <div v-if="!videoTaskRows.length" class="shot-rail-empty-filter">
+                    {{ locale.startsWith('zh') ? '当前筛选下暂无分镜' : 'No shots match this filter' }}
+                  </div>
+                </div>
+
+                <!-- Always-Visible Sticky Batch Action Dock -->
+                <footer class="shot-rail-batch-dock">
+                  <div class="shot-batch-summary">
+                    <span class="shot-batch-summary-text">
+                      <template v-if="selectedVideoSbIds.length">
+                        {{ locale.startsWith('zh') ? `已选 ${selectedVideoSbIds.length} 镜 · ${batchDockTotalDuration}s` : `${selectedVideoSbIds.length} sel · ${batchDockTotalDuration}s` }}
+                      </template>
+                      <template v-else-if="batchDockTargets.length">
+                        {{ locale.startsWith('zh') ? `待生成 ${batchDockTargets.length} 镜 · ${batchDockTotalDuration}s` : `${batchDockTargets.length} todo · ${batchDockTotalDuration}s` }}
+                      </template>
+                      <template v-else>
+                        {{ locale.startsWith('zh') ? '全部已完成' : 'All done' }}
+                      </template>
+                    </span>
+                    <span v-if="batchDockEstimate" class="nle-cost-tag mono" :title="batchDockEstimate.breakdown">
+                      ~{{ batchDockEstimate.label }}
+                    </span>
+                  </div>
+                  <div class="shot-batch-actions">
+                    <button
+                      type="button"
+                      class="btn btn-primary shot-batch-main-btn"
+                      :disabled="!batchDockTargets.length"
+                      @click="batchVideos"
+                    >
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+                      <span v-if="selectedVideoSbIds.length">
+                        {{ locale.startsWith('zh') ? `生成 (${batchDockTargets.length})` : `Gen (${batchDockTargets.length})` }}
+                      </span>
+                      <span v-else>
+                        {{ locale.startsWith('zh') ? `批量生成 (${batchDockTargets.length})` : `Batch (${batchDockTargets.length})` }}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn shot-batch-prompt-btn"
+                      :disabled="videoPromptBatch.running || !sbs.length"
+                      :title="selectedVideoSbIds.length ? t('episode.sb.promptSelected', { n: selectedVideoSbIds.length }) : t('episode.sb.batchPrompts')"
+                      @click="batchVideoPrompts"
+                    >
+                      <Loader2 v-if="videoPromptBatch.running" :size="11" class="animate-spin" />
+                      <span v-if="videoPromptBatch.running">{{ videoPromptBatch.completed }}/{{ videoPromptBatch.total }}</span>
+                      <span v-else>{{ locale.startsWith('zh') ? '补词' : 'Prompt' }}</span>
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn shot-batch-bind-btn"
+                    :disabled="!sbs.length || !refBindableAssets.length"
+                    @click="openBatchBindModal"
+                  >
+                    <Link2 :size="12" />
+                    <span>
+                      {{ selectedVideoSbIds.length
+                        ? (locale.startsWith('zh') ? `批量绑定素材 (${selectedVideoSbIds.length} 镜)` : `Batch Bind (${selectedVideoSbIds.length})`)
+                        : (locale.startsWith('zh') ? '批量绑定全集素材' : 'Batch Bind Assets') }}
+                    </span>
+                  </button>
+                </footer>
+              </aside>
+
+              <!-- Middle Column: Shot Description (Top) + Hero Video Prompt Editor (Main) -->
+              <div v-if="selectedSb" class="ws-editor-col">
+                <!-- 1. Compact Side-by-Side Shot Description & Atmosphere -->
+                <section class="ws-card ws-desc-card">
+                  <header class="nle-inspector-tabs">
+                    <span class="video-inspector-label">{{ t('episode.sb.descSection') }}</span>
+                  </header>
+                  <div class="ws-desc-body ws-desc-side-by-side">
+                    <label class="field ws-desc-field is-main">
+                      <span class="field-label">{{ t('episode.sb.descLabel') }}</span>
+                      <textarea :value="selectedSb.description || ''" class="textarea ws-desc-textarea" rows="3" @blur="updateField(selectedSb, 'description', $event.target.value)" :placeholder="t('episode.sb.descPlaceholder')" />
+                    </label>
+                    <label class="field ws-desc-field is-atmo">
+                      <span class="field-label">{{ t('episode.sb.atmosphere') }}</span>
+                      <textarea :value="selectedSb.atmosphere || ''" class="textarea ws-desc-textarea" rows="3" @blur="updateField(selectedSb, 'atmosphere', $event.target.value)" :placeholder="t('episode.sb.atmospherePlaceholder')" />
+                    </label>
+                  </div>
+                </section>
+
+                <!-- 2. Hero Video Prompt Editor + Integrated Bottom Reference Filmstrip Dock -->
+                <section class="ws-card ws-prompt-card">
+                  <header class="nle-inspector-tabs">
+                    <div class="nle-card-heading">
+                      <span class="video-inspector-label video-inspector-label-hero">{{ t('episode.sb.videoPromptSection') }}</span>
+                      <span class="voice-reference-pill" :title="t('characterVoice.referenceHint')">
+                        {{ locale.startsWith('zh') ? '@ 形象 · # 音色' : '@ Asset · # Voice' }}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      :disabled="videoPromptGeneratingIds.includes(selectedSb?.id) || videoPromptBatch.running"
+                      @click="genVideoPrompt(selectedSb)"
+                    >
+                      <Loader2 v-if="videoPromptGeneratingIds.includes(selectedSb?.id)" :size="11" class="animate-spin" />
+                      {{ (selectedSb.video_prompt || selectedSb.videoPrompt) ? t('episode.sb.regenPrompt') : t('episode.sb.aiGenerate') }}
+                    </button>
+                  </header>
+
+                  <div
+                    :class="['nle-inspector-pane nle-prompt-pane', { 'is-drag-over': isPromptDragOver }]"
+                    @dragover.prevent="onPromptDragOver"
+                    @dragleave="onPromptDragLeave"
+                    @drop.prevent="onPromptDrop"
+                  >
                     <MentionTextarea
+                      ref="promptTextareaRef"
                       :model-value="selectedSb.video_prompt || selectedSb.videoPrompt || ''"
                       :options="mentionOptions"
-                      :rows="14"
+                      :rows="8"
                       input-class="textarea video-inspector-prompt"
                       :placeholder="t('episode.inspector.videoPromptPlaceholder')"
                       @commit="v => updateField(selectedSb, 'video_prompt', v)"
+                      @pick="onPromptMentionPick"
                     />
-                    <p class="voice-reference-hint">{{ t('characterVoice.referenceHint') }}</p>
-                  </section>
-              </div>
-              </div>
-
-              <aside class="video-task-inspector">
-            <aside class="video-task-player">
-              <div class="video-player-head">
-                <div class="video-player-head-info">
-                  <div class="video-player-title">{{ t('episode.vid.playerTitle', { n: String(selectedVideoTaskNumber).padStart(2, '0') }) }}</div>
-                  <span :class="['video-task-status', 'is-' + videoTaskState(selectedSb)]">
-                    <span :class="['dot', videoTaskState(selectedSb) === 'done' && 'ok', videoTaskState(selectedSb) === 'pending' && 'pending']" />
-                    {{ videoTaskStatusLabel(selectedSb) }}
-                  </span>
-                  <span v-if="selectedSb.duration" class="video-player-sub">{{ selectedSb.duration }}s</span>
-                </div>
-                <button
-                  v-if="previewVideoUrl && !playerIsRemote"
-                  class="btn btn-sm btn-primary"
-                  @click="setAsMainVideo"
-                >
-                  {{ t('episode.vid.setMain') }}
-                </button>
-                <a
-                  v-if="playerVideoUrl"
-                  :href="playerVideoUrl"
-                  :target="playerIsRemote ? '_blank' : undefined"
-                  rel="noopener noreferrer"
-                  download
-                  class="btn btn-sm"
-                >
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                  {{ t('common.download') }}
-                </a>
-              </div>
-              <div class="video-player-stage">
-                <video
-                  v-if="playerVideoUrl"
-                  :key="playerVideoUrl"
-                  :src="playerVideoUrl"
-                  :poster="playerIsRemote ? undefined : posterOf(playerVideoUrl) || undefined"
-                  @error="playerLoadFailed = true"
-                  controls
-                  preload="metadata"
-                  playsinline
-                  class="video-player-video"
-                />
-                <div v-else class="video-player-empty">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
-                  <div class="video-player-empty-copy">
-                    <div class="video-player-empty-title">{{ videoAwaitingDelivery(selectedSb) ? t('episode.recovery.awaitingDelivery') : videoTaskState(selectedSb) === 'pending' ? t('episode.vid.emptyGenerating') : t('episode.vid.emptyNoVideo') }}</div>
-                    <div class="video-player-empty-desc">{{ videoAwaitingDelivery(selectedSb) || canRecoverVideo(selectedSb?.id) ? t('episode.recovery.restoreHint') : videoTaskState(selectedSb) === 'pending' ? t('episode.vid.emptyGeneratingDesc') : t('episode.vid.emptyNoVideoDesc') }}</div>
                   </div>
-                  <button
-                    v-if="videoTaskState(selectedSb) !== 'pending'"
-                    class="btn btn-primary btn-sm video-player-empty-action"
-                    @click="genVid(selectedSb)"
-                  >
-                    {{ videoTaskActionLabel(selectedSb) }}
-                  </button>
-                </div>
-              </div>
-              <div v-if="playerIsRemote" class="video-remote-source">
-                <span>{{ t('episode.recovery.remotePreview') }}</span>
-                <a :href="playerVideoUrl" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{{ playerVideoUrl }}</a>
-                <span v-if="playerLoadFailed">{{ t('episode.recovery.remoteUnavailable') }}</span>
-                <button v-if="!previewVideoUrl && canRecoverVideo(selectedSb?.id)" class="btn btn-sm" @click="recoverVideo(selectedSb)">{{ t('episode.recovery.restoreDownload') }}</button>
-              </div>
-            </aside>
 
-            <div v-if="sbVideoHistory.length" class="video-player-history">
-              <div class="video-player-history-head">
-                <span>{{ t('episode.vid.history') }}</span>
-                <span class="video-player-history-count">{{ sbVideoHistory.length }}</span>
-              </div>
-              <div class="video-player-history-list">
-                <div
-                  v-for="h in sbVideoHistory"
-                  :key="h.id"
-                  :class="['video-history-item', { current: isCurrentVideo(h), viewing: !!previewVideoUrl && previewVideoUrl === taskVideoPath(h) }]"
-                  role="button"
-                  tabindex="0"
-                  @click="previewHistoryVideo(h)"
-                  @keydown.enter.prevent="previewHistoryVideo(h)"
-                >
-                  <video :src="videoSourceUrl(taskVideoPath(h))" :poster="posterOf(videoSourceUrl(taskVideoPath(h))) || undefined" preload="none" muted playsinline tabindex="-1" />
-                  <span class="video-history-time">{{ formatHistoryTime(taskCreatedAt(h)) }}</span>
-                  <span v-if="isCurrentVideo(h)" class="video-history-badge">{{ t('episode.vid.current') }}</span>
-                  <button v-else type="button" class="video-history-del" :title="t('episode.vid.deleteRecord')" @click.stop="removeHistoryVideo(h)">×</button>
-                </div>
-              </div>
-            </div>
-                <div class="video-inspector-body">
-                  <section class="video-inspector-section">
-                    <div class="video-inspector-prompt-head">
-                      <span class="video-inspector-label">{{ t('episode.inspector.boundRefs') }}</span>
-                      <span class="tag mono">{{ boundRefAssets.length }}</span>
+                  <!-- Integrated Reference Filmstrip Dock (Prompt Input Attachments) -->
+                  <div class="prompt-ref-dock">
+                    <div class="prompt-ref-dock-head">
+                      <div class="prompt-ref-dock-title">
+                        <span class="prompt-ref-dock-label">{{ t('episode.ref.title') }}</span>
+                        <span
+                          class="tag mono prompt-ref-count-tag"
+                          :title="locale.startsWith('zh')
+                            ? `已绑定 ${boundRefSlots.length} 项（本集共 ${refBindableAssets.length} 个素材，当前模型上限 ${refImageLimit} 张图）`
+                            : `${boundRefSlots.length} bound (${refBindableAssets.length} assets, max ${refImageLimit})`"
+                        >
+                          {{ boundRefSlots.length }}/{{ refImageLimit }}
+                        </span>
+                        <span v-if="boundRefSlots.length" class="prompt-ref-dock-hint">
+                          {{ locale.startsWith('zh') ? '点 @ 或拖入上方插入引用' : 'Click @ or drag into prompt' }}
+                        </span>
+                      </div>
+
+                      <div class="prompt-ref-dock-actions">
+                        <button
+                          v-if="unboundMentionedAssets.length"
+                          type="button"
+                          class="btn btn-sm ref-sync-btn"
+                          :title="locale.startsWith('zh') ? '将提示词/描述中提及的未绑定素材一键绑定到本镜' : 'Bind mentioned assets from prompt'"
+                          @click="syncAllMentionedAssets"
+                        >
+                          <Sparkles :size="11" />
+                          {{ locale.startsWith('zh') ? `同步提及 (${unboundMentionedAssets.length})` : `Sync (${unboundMentionedAssets.length})` }}
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn-sm prompt-ref-picker-trigger"
+                          :disabled="!refBindableAssets.length"
+                          @click="openRefPickerModal"
+                        >
+                          <Plus :size="12" />
+                          {{ locale.startsWith('zh') ? '选择素材' : 'Select Assets' }}
+                        </button>
+                      </div>
                     </div>
-                    <div v-if="boundRefAssets.length" class="video-bound-refs">
-                      <button
-                        v-for="asset in boundRefAssets"
-                        :key="asset.key"
-                        type="button"
-                        class="video-bound-ref"
-                        :disabled="!asset.ready"
-                        :title="`${asset.name} · ${asset.typeLabel}`"
-                        @click="asset.ready && openImageViewer(assetImageSrc({ imageUrl: asset.imageUrl }), `${asset.name} ${asset.typeLabel}`)"
+
+                    <div v-if="boundRefSlots.length || unboundMentionedAssets.length" class="prompt-ref-strip">
+                      <!-- Bound Active Reference Visual Cards -->
+                      <div
+                        v-for="slot in boundRefSlots"
+                        :key="slot.key"
+                        :class="['prompt-ref-card', 'is-' + slot.kind, { 'is-not-ready': !slot.ready }]"
+                        draggable="true"
+                        @dragstart="onRefCardDragStart($event, slot)"
                       >
-                        <img v-if="asset.ready" :src="thumbOf(assetImageSrc({ imageUrl: asset.imageUrl }))" :alt="asset.name" loading="lazy" @error="thumbFallback($event, assetImageSrc({ imageUrl: asset.imageUrl }))" />
-                        <span v-else class="video-bound-ref-empty">{{ asset.kind === 'scene' ? t('episode.ref.shortScene') : asset.kind === 'prop' ? t('episode.ref.shortProp') : t('episode.ref.shortChar') }}</span>
-                        <small>{{ asset.name }}</small>
+                        <div class="prompt-ref-media">
+                          <button
+                            type="button"
+                            class="prompt-ref-thumb-btn"
+                            :disabled="!slot.ready"
+                            :aria-label="`${locale.startsWith('zh') ? '查看大图' : 'Preview'} · ${slot.name}`"
+                            @click.stop="slot.ready && openImageViewer(assetImageSrc({ imageUrl: slot.imageUrl }), `${slot.name} ${slot.typeLabel}`)"
+                          >
+                            <img
+                              v-if="slot.ready"
+                              :src="thumbOf(assetImageSrc({ imageUrl: slot.imageUrl }))"
+                              :alt="slot.displayName"
+                              loading="lazy"
+                              @error="thumbFallback($event, assetImageSrc({ imageUrl: slot.imageUrl }))"
+                            />
+                            <div v-else class="prompt-ref-thumb-empty">
+                              <span>{{ slot.short }}</span>
+                            </div>
+                          </button>
+
+                          <span
+                            :class="['prompt-ref-order', 'mono', 'is-' + slot.kind, { 'is-pending': !slot.ready }]"
+                            :title="slot.ready ? (locale.startsWith('zh') ? `生成时对应 @图片${slot.refOrder}` : `Ref #${slot.refOrder}`) : t('episode.ref.notReady')"
+                          >
+                            {{ slot.ready && slot.refOrder ? `图${slot.refOrder}` : '待图' }}
+                          </span>
+
+                          <button
+                            type="button"
+                            class="prompt-ref-del-btn"
+                            :title="t('episode.ref.clickRemove')"
+                            @click.stop="toggleShotBind(selectedSb, slot)"
+                          >
+                            <X :size="11" />
+                          </button>
+                        </div>
+
+                        <div class="prompt-ref-foot">
+                          <div class="prompt-ref-name-row">
+                            <span class="prompt-ref-name truncate" :title="slot.name">{{ slot.displayName }}</span>
+                            <button
+                              type="button"
+                              class="prompt-ref-at-btn"
+                              :title="locale.startsWith('zh') ? `插入 @${slot.mentionValue} 到视频提示词` : `Insert @${slot.mentionValue}`"
+                              @click.stop="insertAssetMention(slot)"
+                            >
+                              <AtSign :size="11" />
+                            </button>
+                          </div>
+
+                          <select
+                            v-if="slot.kind === 'character' && slot.stylings?.length"
+                            class="storyboard-styling-select prompt-ref-styling-select"
+                            :title="t('episode.styling.shotSelectTitle')"
+                            :value="slot.selectedStylingId ? String(slot.selectedStylingId) : ''"
+                            @click.stop
+                            @change="changeShotCharacterStyling(selectedSb, slot.id, $event.target.value)"
+                          >
+                            <option value="">{{ t('episode.styling.defaultTab') }}</option>
+                            <option v-for="st in slot.stylings" :key="st.id" :value="String(st.id)">
+                              {{ st.name }}{{ (st.image_url || st.imageUrl) ? '' : ` (${t('episode.styling.pendingShort')})` }}
+                            </option>
+                          </select>
+                          <button
+                            v-else-if="!slot.ready"
+                            type="button"
+                            class="storyboard-ref-goto prompt-ref-goto-btn"
+                            @click.stop="gotoGenerateRefAsset(slot)"
+                          >
+                            {{ t('episode.ref.gotoGenerate') }}
+                          </button>
+                        </div>
+                      </div>
+
+                      <!-- Unbound Mentioned Smart Suggestion Cards -->
+                      <button
+                        v-for="asset in unboundMentionedAssets"
+                        :key="'suggest-' + asset.key"
+                        type="button"
+                        class="prompt-ref-card is-suggestion"
+                        :title="locale.startsWith('zh') ? `提示词已提及「${asset.displayName}」，点击一键绑定` : `Click to bind ${asset.displayName}`"
+                        @click="bindAssetOnShot(selectedSb, asset)"
+                      >
+                        <div class="prompt-ref-media">
+                          <img
+                            v-if="asset.ready"
+                            :src="thumbOf(assetImageSrc({ imageUrl: asset.imageUrl }))"
+                            :alt="asset.displayName"
+                            class="prompt-ref-suggest-img"
+                            loading="lazy"
+                            @error="thumbFallback($event, assetImageSrc({ imageUrl: asset.imageUrl }))"
+                          />
+                          <div v-else class="prompt-ref-thumb-empty">
+                            <span>{{ asset.short }}</span>
+                          </div>
+                          <span class="prompt-ref-order is-suggest">{{ locale.startsWith('zh') ? '提及未绑' : 'Unbound' }}</span>
+                        </div>
+                        <div class="prompt-ref-foot">
+                          <div class="prompt-ref-name-row">
+                            <span class="prompt-ref-name truncate" :title="asset.name">{{ asset.displayName }}</span>
+                            <span class="prompt-ref-bind-pill">
+                              <Plus :size="10" />
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+
+                      <!-- Quick Add Visual Card -->
+                      <button
+                        v-if="refBindableAssets.length"
+                        type="button"
+                        class="prompt-ref-add-slot"
+                        :title="locale.startsWith('zh') ? '打开可视化选材面板' : 'Open visual asset picker'"
+                        @click="openRefPickerModal"
+                      >
+                        <Plus :size="16" />
+                        <span>{{ locale.startsWith('zh') ? '添加素材' : 'Add' }}</span>
                       </button>
                     </div>
-                    <div v-else class="video-bound-refs-empty">{{ t('episode.inspector.noBoundRefs') }}</div>
-                  </section>
-                </div>
 
-                <!-- 分镜时长 + 生成操作常驻底部：不随检查器内容滚动 -->
-                <div class="video-inspector-footer">
-                  <section class="video-inspector-section video-params-card">
-                    <div class="video-param-row">
-                      <span class="video-param-name">{{ t('episode.inspector.duration') }}</span>
-                      <span class="video-param-control">
+                    <!-- Empty State Banner -->
+                    <div v-else class="prompt-ref-empty-banner">
+                      <span class="prompt-ref-empty-text">
+                        {{ refBindableAssets.length
+                          ? (locale.startsWith('zh') ? '暂未绑定参考图 · 选择角色 / 场景 / 道具，或在上方输入 @ 自动关联' : 'No references bound · Pick assets or type @ in prompt')
+                          : t('episode.ref.empty') }}
+                      </span>
+                      <button
+                        v-if="refBindableAssets.length"
+                        type="button"
+                        class="btn btn-sm"
+                        @click="openRefPickerModal"
+                      >
+                        <Plus :size="11" />
+                        {{ locale.startsWith('zh') ? '去选材' : 'Pick Assets' }}
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              <!-- Right Column: Compact Unified Player+Generate (Top) + Reference Assets (Bottom, zero dead space) -->
+              <div v-if="selectedSb" class="ws-output-col" :class="{ 'is-portrait': monitorAspectRatio < 1 }">
+                <section class="ws-card ws-video-card">
+                  <header class="nle-monitor-head">
+                    <div class="video-player-head-info">
+                      <span class="video-shot-slate">#{{ String(selectedVideoTaskNumber).padStart(2, '0') }}</span>
+                      <div class="video-player-title">{{ t('episode.vid.playerTitle', { n: String(selectedVideoTaskNumber).padStart(2, '0') }) }}</div>
+                      <span :class="['video-task-status', 'is-' + videoTaskState(selectedSb)]">
+                        <span :class="['dot', videoTaskState(selectedSb) === 'done' && 'ok', videoTaskState(selectedSb) === 'pending' && 'pending']" />
+                        {{ videoTaskStatusLabel(selectedSb) }}
+                      </span>
+                      <span v-if="selectedSb.duration" class="video-player-sub mono">{{ selectedSb.duration }}s</span>
+                      <span v-if="isSequencePlaying" class="nle-playing-pill">
+                        <span class="dot ok" />
+                        {{ locale.startsWith('zh') ? '连播中' : 'Playing' }}
+                      </span>
+                    </div>
+                    <div class="video-player-head-actions">
+                      <button
+                        v-if="previewVideoUrl && !playerIsRemote"
+                        class="btn btn-sm btn-primary"
+                        @click="setAsMainVideo"
+                      >
+                        {{ t('episode.vid.setMain') }}
+                      </button>
+                      <button
+                        v-if="playerVideoUrl && !playerIsRemote"
+                        type="button"
+                        class="btn btn-sm"
+                        @click="previewShot = selectedSb"
+                      >
+                        <Maximize2 :size="12" />
+                        {{ locale.startsWith('zh') ? '全屏' : t('common.preview') }}
+                      </button>
+                      <a
+                        v-if="playerVideoUrl"
+                        :href="playerVideoUrl"
+                        :target="playerIsRemote ? '_blank' : undefined"
+                        rel="noopener noreferrer"
+                        download
+                        class="btn btn-sm"
+                      >
+                        <Download :size="12" />
+                        {{ t('common.download') }}
+                      </a>
+                    </div>
+                  </header>
+
+                  <div :class="['ws-video-stage', { 'is-empty': !playerVideoUrl }]" :style="{ '--ws-video-ratio': monitorAspectRatio }">
+                    <video
+                      v-if="playerVideoUrl"
+                      ref="monitorVideoEl"
+                      :key="playerVideoUrl"
+                      :src="playerVideoUrl"
+                      :poster="playerIsRemote ? undefined : posterOf(playerVideoUrl) || undefined"
+                      @loadedmetadata="updateMonitorAspectRatio"
+                      @resize="updateMonitorAspectRatio"
+                      @error="playerLoadFailed = true"
+                      @ended="onMonitorVideoEnded"
+                      controls
+                      preload="metadata"
+                      playsinline
+                      class="nle-monitor-video"
+                    />
+                    <div v-else class="nle-monitor-empty">
+                      <div class="nle-monitor-empty-icon">
+                        <Loader2 v-if="videoTaskState(selectedSb) === 'pending'" :size="20" class="animate-spin" />
+                        <Film v-else :size="20" :stroke-width="1.5" />
+                      </div>
+                      <div class="nle-monitor-empty-title">
+                        {{ videoAwaitingDelivery(selectedSb) ? t('episode.recovery.awaitingDelivery') : videoTaskState(selectedSb) === 'pending' ? t('episode.vid.emptyGenerating') : t('episode.vid.emptyNoVideo') }}
+                      </div>
+                      <div class="nle-monitor-empty-desc">
+                        {{ videoAwaitingDelivery(selectedSb) || canRecoverVideo(selectedSb?.id) ? t('episode.recovery.restoreHint') : videoTaskState(selectedSb) === 'pending' ? t('episode.vid.emptyGeneratingDesc') : t('episode.vid.emptyNoVideoDesc') }}
+                      </div>
+                      <div v-if="videoTaskState(selectedSb) === 'failed' && videoFailMessage(selectedSb.id)" class="nle-monitor-error">
+                        <div class="nle-monitor-error-summary">{{ videoErrorLabel(selectedSb.id, videoFailMessage(selectedSb.id)) }}</div>
+                        <div
+                          v-if="videoErrorDetail(videoFailMessage(selectedSb.id))"
+                          class="nle-monitor-error-detail mono"
+                        >
+                          {{ videoErrorDetail(videoFailMessage(selectedSb.id)) }}
+                        </div>
+                        <div v-if="videoErrorHint(videoFailMessage(selectedSb.id))" class="video-task-error-hint">
+                          {{ videoErrorHint(videoFailMessage(selectedSb.id)) }}
+                        </div>
+                        <div class="nle-monitor-error-actions">
+                          <button v-if="canRecoverVideo(selectedSb.id)" class="btn btn-sm btn-primary" @click="recoverVideo(selectedSb)">{{ t('episode.recovery.restore') }}</button>
+                          <button class="btn btn-sm" @click="genVid(selectedSb, { forceNew: true })">{{ t('episode.recovery.newGeneration') }}</button>
+                          <button class="btn btn-sm" @click="copyVideoDiagnostics(selectedSb.id)">{{ t('episode.recovery.diagnostics') }}</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div v-if="playerIsRemote" class="video-remote-source">
+                    <span>{{ t('episode.recovery.remotePreview') }}</span>
+                    <a :href="playerVideoUrl" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{{ playerVideoUrl }}</a>
+                    <span v-if="playerLoadFailed">{{ t('episode.recovery.remoteUnavailable') }}</span>
+                    <button v-if="!previewVideoUrl && canRecoverVideo(selectedSb?.id)" class="btn btn-sm" @click="recoverVideo(selectedSb)">{{ t('episode.recovery.restoreDownload') }}</button>
+                  </div>
+
+                  <!-- Compact Transport Controls -->
+                  <div class="nle-transport-bar">
+                    <div class="nle-transport-controls">
+                      <button
+                        type="button"
+                        class="btn btn-ghost btn-icon btn-sm"
+                        :disabled="selectedVideoTaskNumber <= 1"
+                        :title="locale.startsWith('zh') ? '上一镜' : 'Previous shot'"
+                        @click="selectAdjacentShot(-1)"
+                      >
+                        <SkipBack :size="13" />
+                      </button>
+                      <button
+                        type="button"
+                        :class="['btn btn-sm nle-seq-btn', { 'btn-primary': isSequencePlaying }]"
+                        :disabled="!playableShots.length"
+                        @click="toggleSequencePlay"
+                      >
+                        <Square v-if="isSequencePlaying" :size="10" />
+                        <Play v-else :size="11" />
+                        <span>
+                          {{ isSequencePlaying
+                            ? (locale.startsWith('zh') ? '停止' : 'Stop')
+                            : (locale.startsWith('zh') ? `连播 (${playableShots.length})` : `Play (${playableShots.length})`) }}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-ghost btn-icon btn-sm"
+                        :disabled="selectedVideoTaskNumber >= videoTaskRows.length"
+                        :title="locale.startsWith('zh') ? '下一镜' : 'Next shot'"
+                        @click="selectAdjacentShot(1)"
+                      >
+                        <SkipForward :size="13" />
+                      </button>
+                    </div>
+
+                    <span class="nle-transport-index mono">
+                      {{ String(selectedVideoTaskNumber).padStart(2, '0') }} / {{ String(videoTaskRows.length).padStart(2, '0') }}
+                    </span>
+                  </div>
+
+                  <!-- Integrated Generate Footer inside Player Card -->
+                  <footer class="ws-player-gen-foot">
+                    <div class="ws-gen-meta-row">
+                      <div class="ws-gen-model-info" :title="t('episode.inspector.effective', { model: effectiveVideoModelLabel || t('episode.vid.defaultModel'), res: episodeResolutionShort, dur: effectiveVideoDuration })">
+                        <span class="ws-gen-model-val mono">{{ effectiveVideoModelLabel || t('episode.vid.defaultModel') }} · {{ episodeResolutionShort }}</span>
+                      </div>
+                      <span v-if="selectedVideoEstimate" class="nle-cost-tag mono" :title="selectedVideoEstimate.breakdown">
+                        ~{{ selectedVideoEstimate.label }}
+                      </span>
+                    </div>
+
+                    <div class="ws-gen-action-row">
+                      <div class="video-duration-pill" :title="t('episode.inspector.durationHint')">
+                        <span class="video-param-name">{{ t('episode.inspector.duration') }}</span>
                         <input
                           :value="selectedSb.duration || 10"
                           type="number"
@@ -822,37 +1055,40 @@
                           @change="onVideoDurationChange"
                         />
                         <span class="video-param-unit">{{ t('episode.inspector.durationUnit') }}</span>
-                      </span>
+                      </div>
+
+                      <button
+                        class="btn btn-primary ws-gen-primary-btn"
+                        :disabled="videoTaskState(selectedSb) === 'pending'"
+                        @click="genVid(selectedSb)"
+                      >
+                        <Loader2 v-if="videoTaskState(selectedSb) === 'pending'" :size="13" class="animate-spin" />
+                        <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+                        {{ videoTaskActionLabel(selectedSb) }}
+                      </button>
                     </div>
-                    <div class="video-param-hint">{{ t('episode.inspector.durationHint') }}</div>
-                  </section>
-                  <div class="video-inspector-effective">
-                    {{ t('episode.inspector.effective', { model: effectiveVideoModelLabel || t('episode.vid.defaultModel'), res: episodeResolutionShort, dur: effectiveVideoDuration }) }}
-                  </div>
-                  <button
-                    class="btn btn-primary video-inspector-action"
-                    :disabled="videoTaskState(selectedSb) === 'pending'"
-                    @click="genVid(selectedSb)"
-                  >
-                    {{ videoTaskActionLabel(selectedSb) }}
-                  </button>
-                </div>
-              </aside>
+                  </footer>
+                </section>
+
+                <!-- Right Column Bottom: Focused Video Takes Bin -->
+                <ShotTakesPanel
+                  :shot="selectedSb"
+                  :takes="sbVideoHistory"
+                  :current-video-url="getVideoUrl(selectedSb) || ''"
+                  :preview-video-url="previewVideoUrl"
+                  :shot-state="videoTaskState(selectedSb)"
+                  :fail-message="videoFailMessage(selectedSb.id) ? videoErrorLabel(selectedSb.id, videoFailMessage(selectedSb.id)) : ''"
+                  :can-recover="canRecoverVideo(selectedSb.id)"
+                  :aspect-ratio="dramaAspectRatio"
+                  :resolution-short="episodeResolutionShort"
+                  :format-history-time="formatHistoryTime"
+                  @preview-take="previewHistoryVideo"
+                  @use-take="setHistoryTakeAsMain"
+                  @delete-take="removeHistoryVideo"
+                  @recover="recoverVideo(selectedSb)"
+                  @copy-diagnostics="copyVideoDiagnostics(selectedSb.id)"
+                />
               </div>
-              <div
-                class="video-col-divider is-left"
-                role="separator"
-                aria-orientation="vertical"
-                @pointerdown="startVideoColDrag('left', $event)"
-                @dblclick="videoLeftW = VIDEO_COL_DEFAULTS.left"
-              ></div>
-              <div
-                class="video-col-divider is-right"
-                role="separator"
-                aria-orientation="vertical"
-                @pointerdown="startVideoColDrag('right', $event)"
-                @dblclick="videoRightW = VIDEO_COL_DEFAULTS.right"
-              ></div>
             </div>
           </div>
 
@@ -860,579 +1096,91 @@
         </template>
       </div>
 
-      <!-- ===== EXPORT PANEL ===== -->
-      <div v-else class="content-panel">
-        <div v-if="!sbs.length" class="step-empty" style="flex:1">
-          <div class="empty-visual">
-            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          </div>
-          <div class="empty-title">{{ t('episode.prod.notReady') }}</div>
-          <div class="empty-desc">{{ t('episode.export.notReadyDesc') }}</div>
-          <button class="btn btn-primary" @click="panel = 'script'">{{ t('episode.export.gotoScript') }}</button>
-        </div>
-        <div v-else class="export-split">
-          <div class="export-main">
-            <!-- 上方:成片列表 -->
-            <div class="export-section">
-              <div class="export-section-head">
-                <span class="export-section-title">{{ t('episode.export.filmList') }}</span>
-                <span class="dim" style="font-size:11px">{{ t('episode.export.countN', { n: exportMerges.length }) }}</span>
-                <button
-                  :class="['btn btn-sm ml-auto export-done-btn', { on: exportDone }]"
-                  :title="t('episode.export.markDoneTitle')"
-                  @click="toggleExportDone"
-                >
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-                  {{ exportDone ? t('episode.export.markedDone') : t('episode.export.markDone') }}
-                </button>
-                <button class="btn btn-sm" @click="loadExportMerges">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-                  {{ t('common.refresh') }}
-                </button>
-              </div>
-              <div v-if="exportMerges.length" class="export-merge-strip">
-                <div
-                  v-for="m in exportMerges"
-                  :key="m.id"
-                  :class="['merge-card', m.status === 'completed' && m.merged_url && 'playable']"
-                  :role="m.status === 'completed' && m.merged_url ? 'button' : undefined"
-                  :tabindex="m.status === 'completed' && m.merged_url ? 0 : undefined"
-                  @click="m.status === 'completed' && m.merged_url && (activeMerge = m)"
-                  @keydown.enter.prevent="m.status === 'completed' && m.merged_url && (activeMerge = m)"
-                >
-                  <div class="merge-card-thumb">
-                    <video
-                      v-if="m.status === 'completed' && m.merged_url"
-                      :src="'/' + m.merged_url"
-                      :poster="posterOf('/' + m.merged_url) || undefined"
-                      preload="none"
-                      muted
-                      playsinline
-                      tabindex="-1"
-                    />
-                    <div v-else :class="['merge-card-pending', m.status === 'failed' && 'is-failed']" :title="m.status === 'failed' ? m.error_msg : null">
-                      {{ m.status === 'failed' ? mapError(m.error_msg, { fallback: 'episode.export.mergeFailed' }) : t('episode.export.merging') }}
-                    </div>
-                    <span v-if="m.status === 'completed' && m.merged_url" class="merge-card-play">
-                      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 3 20 12 6 21 6 3"/></svg>
-                    </span>
-                  </div>
-                  <div class="merge-card-meta">
-                    <span class="mono">{{ formatHistoryTime(m.created_at) }}</span>
-                    <span v-if="m.duration">· {{ m.duration }}s</span>
-                    <a
-                      v-if="m.status === 'completed' && m.merged_url"
-                      :href="'/' + m.merged_url"
-                      download
-                      class="btn btn-sm"
-                      @click.stop
-                    >
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                      {{ t('common.download') }}
-                    </a>
-                  </div>
-                </div>
-              </div>
-              <div v-else class="export-merge-empty">{{ t('episode.export.empty') }}</div>
-            </div>
+      <StageExportPanel
+        v-else
+        :episode-id="epId"
+        :sbs="sbs"
+        :export-merges="exportMerges"
+        :export-done="exportDone"
+        :shot-vid-count="shotVidCount"
+        :export-ready-ids="exportReadyIds"
+        :export-selected-ready-ids="exportSelectedReadyIds"
+        v-model:burn-subtitles="burnSubtitlesOnMerge"
+        :format-history-time="formatHistoryTime"
+        @goto-script="panel = 'script'"
+        @prev-step="goMainStage('videos')"
+        @toggle-done="toggleExportDone"
+        @refresh-merges="loadExportMerges"
+        @open-merge-preview="m => (activeMerge = m)"
+        @toggle-select-all="toggleSelectAllExport"
+        @toggle-shot="toggleExportSelect"
+        @preview-shot="sb => (previewShot = sb)"
+        @merge="doMerge"
+      />
 
-            <!-- 下方:镜头素材(可勾选) -->
-            <div class="export-section export-section-grow">
-              <div class="export-section-head">
-                <span class="export-section-title">{{ t('episode.export.shotAssets') }}</span>
-                <span class="dim" style="font-size:11px">{{ t('episode.export.shotStat', { done: shotVidCount, total: sbs.length, selected: exportSelectedReadyIds.length }) }}</span>
-                <div class="ml-auto flex gap-1">
-                  <button class="btn btn-sm" :disabled="!exportReadyIds.length" @click="toggleSelectAllExport">
-                    {{ exportSelectedReadyIds.length === exportReadyIds.length && exportReadyIds.length ? t('episode.export.clearSelection') : t('episode.export.selectAllReady') }}
-                  </button>
-                  <button
-                    class="btn btn-sm btn-primary"
-                    :disabled="!exportSelectedReadyIds.length"
-                    @click="doMerge(exportSelectedReadyIds)"
-                  >
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
-                    {{ t('episode.export.mergeSelected', { n: exportSelectedReadyIds.length }) }}
-                  </button>
-                </div>
-              </div>
-              <div class="export-grid">
-                <div
-                  v-for="(sb, i) in sbs"
-                  :key="sb.id"
-                  :class="['exp-card', { selected: isExportSelected(sb.id), playable: hasVid(sb) }]"
-                  :role="hasVid(sb) ? 'button' : undefined"
-                  :tabindex="hasVid(sb) ? 0 : undefined"
-                  @click="toggleExportSelect(sb)"
-                  @keydown.enter.prevent="toggleExportSelect(sb)"
-                >
-                  <div class="exp-thumb">
-                    <video
-                      v-if="hasVid(sb)"
-                      :src="'/' + getVideoUrl(sb)"
-                      :poster="posterOf('/' + getVideoUrl(sb)) || undefined"
-                      preload="none"
-                      muted
-                      playsinline
-                      tabindex="-1"
-                    />
-                    <div v-else class="exp-thumb-empty">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
-                    </div>
-                    <span class="exp-thumb-index">#{{ String(i+1).padStart(2,'0') }}</span>
-                    <span v-if="sb.duration" class="exp-thumb-duration">{{ sb.duration }}s</span>
-                    <span
-                      v-if="hasVid(sb)"
-                      class="exp-play"
-                      :title="t('episode.export.previewShot')"
-                      @click.stop="previewShot = sb"
-                    >
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 3 20 12 6 21 6 3"/></svg>
-                    </span>
-                    <span v-if="hasVid(sb)" :class="['exp-check', isExportSelected(sb.id) && 'on']">
-                      <svg v-if="isExportSelected(sb.id)" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-                    </span>
-                  </div>
-                  <div class="exp-row-line">
-                    <span class="truncate" style="flex:1;font-size:11px">{{ sb.description || sb.title || '—' }}</span>
-                    <span :class="['dot', hasVid(sb) && 'ok']" />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <EpisodeTaskDrawer
+        :open="taskDrawer"
+        :rows="genTaskRows"
+        :active-count="genTaskActiveCount"
+        :done-count="genTaskDoneCount"
+        :failed-count="genTaskFailedCount"
+        :firemux-cost-summary="firemuxCostSummary"
+        @close="closeTaskDrawer"
+        @refresh="loadGenTasks"
+        @open-image="openImageViewer"
+        @recover="recoverTask"
+        @diagnostics="copyTaskDiagnostics"
+      />
 
-      <!-- ===== TASK DRAWER ===== -->
-      <div v-if="taskDrawer" class="task-drawer-overlay" @click.self="closeTaskDrawer">
-        <aside class="task-drawer" role="dialog" aria-modal="true" :aria-label="t('episode.tasks.title')">
-          <header class="task-drawer-head">
-            <div>
-              <div class="video-task-title">{{ t('episode.tasks.title') }}</div>
-              <div class="video-task-meta">{{ t('episode.tasks.meta', { n: genTaskRows.length }) }}</div>
-            </div>
-            <div class="task-drawer-head-actions">
-              <button class="btn btn-sm" @click="loadGenTasks">
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-                {{ t('common.refresh') }}
-              </button>
-              <button class="btn btn-ghost btn-icon" @click="closeTaskDrawer"><X :size="14" /></button>
-            </div>
-          </header>
-          <div class="video-task-metrics task-drawer-metrics">
-            <span class="video-task-metric is-pending">{{ t('episode.vid.metricPending', { n: genTaskActiveCount }) }}</span>
-            <span class="video-task-metric is-done">{{ t('episode.vid.metricDone', { n: genTaskDoneCount }) }}</span>
-            <span class="video-task-metric is-failed">{{ t('episode.vid.metricFailed', { n: genTaskFailedCount }) }}</span>
-          </div>
-          <div v-if="!genTaskRows.length" class="step-empty task-drawer-empty">
-            <div class="empty-visual">
-              <ListTodo :size="32" />
-            </div>
-            <div class="empty-title">{{ t('episode.tasks.emptyTitle') }}</div>
-            <div class="empty-desc">{{ t('episode.tasks.emptyDesc') }}</div>
-          </div>
-          <div v-else class="video-task-table task-drawer-body">
-            <div
-              v-for="row in genTaskRows"
-              :key="row.key"
-              :class="['video-task-row', 'gen-task-row', 'is-' + genTaskStateClass(row.status)]"
-            >
-              <div class="video-task-preview">
-                <video
-                  v-if="row.previewUrl && (row.kind === 'video' || row.kind === 'merge')"
-                  :src="genTaskPreviewSrc(row.previewUrl)"
-                  :poster="posterOf(genTaskPreviewSrc(row.previewUrl)) || undefined"
-                  controls
-                  preload="none"
-                  playsinline
-                />
-                <img
-                  v-else-if="row.previewUrl"
-                  :src="thumbOf(genTaskPreviewSrc(row.previewUrl))"
-                  :alt="row.targetLabel"
-                  loading="lazy"
-                  @error="thumbFallback($event, genTaskPreviewSrc(row.previewUrl))"
-                  @click="openImageViewer(genTaskPreviewSrc(row.previewUrl), row.targetLabel)"
-                />
-                <div v-else class="video-task-empty">
-                  <Loader2 v-if="genTaskStateClass(row.status) === 'pending'" :size="18" class="animate-spin" />
-                  <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
-                </div>
-                <span class="video-task-index">{{ genTaskKindLabel(row.kind) }}</span>
-              </div>
-              <div class="video-task-main">
-                <div class="video-task-line">
-                  <strong class="video-task-name truncate">{{ row.targetLabel }}</strong>
-                </div>
-                <div class="video-task-meta-line">
-                  <span class="video-task-loc truncate">{{ row.provider }}{{ row.model ? ' · ' + row.model : '' }}</span>
-                  <template v-if="genTaskDuration(row)">
-                    <span class="video-task-sep">·</span>
-                    <span>{{ t('episode.tasks.duration', { dur: genTaskDuration(row) }) }}</span>
-                  </template>
-                  <span class="video-task-sep">·</span>
-                  <span>#{{ row.id }}</span>
-                </div>
-                <div v-if="row.errorMsg" class="video-task-error" :title="row.errorMsg">
-                  {{ mapError(row.errorMsg) }}
-                  <div v-if="row.kind === 'video'" class="flex gap-2">
-                    <button v-if="row.recoverable" class="btn btn-sm" @click.stop="recoverTask(row.id, row.storyboardId)">{{ t('episode.recovery.restore') }}</button>
-                    <button class="btn btn-sm" @click.stop="copyTaskDiagnostics(row.id)">{{ t('episode.recovery.diagnostics') }}</button>
-                  </div>
-                  <div v-if="row.kind === 'video' && videoModerationHint(row.errorMsg)" class="video-task-error-hint">{{ videoModerationHint(row.errorMsg) }}</div>
-                </div>
-              </div>
-              <span :class="['video-task-status', 'is-' + genTaskStateClass(row.status)]">
-                <span :class="['dot', genTaskStateClass(row.status) === 'done' && 'ok', genTaskStateClass(row.status) === 'pending' && 'pending']" />
-                {{ genTaskStatusLabel(row.status) }}
-              </span>
-            </div>
-          </div>
-        </aside>
-      </div>
+      <EpisodeAssetDetailModal
+        :asset-detail="assetDetail"
+        :asset-detail-draft="assetDetailDraft"
+        :asset-prompt-draft="assetPromptDraft"
+        :asset-final-prompt="assetFinalPrompt"
+        :active-styling-id="activeStylingId"
+        :pending-styling-ids="pendingStylingImageIds"
+        :creating-styling="creatingStyling"
+        :is-generating-prompt="isCurrentDetailGeneratingPrompt"
+        :is-image-pending="isCurrentDetailImagePending"
+        :is-uploading="isCurrentDetailUploading"
+        :saving="savingAssetDetail"
+        @close="closeAssetDetail"
+        @open-image="openImageViewer"
+        @voice-updated="updateCharacterVoice"
+        @select-styling="selectCharacterStylingTab"
+        @create-styling="createCharacterStyling"
+        @delete-styling="askDeleteCharacterStyling"
+        @generate-prompt="genAssetFinalPrompt"
+        @copy-prompt="copyAssetFinalPrompt"
+        @prompt-input="onAssetPromptInput"
+        @delete-asset="askDeleteAsset(assetDetail.type, assetDetail.item)"
+        @upload-image="triggerAssetDetailUploadImage"
+        @generate-image="triggerAssetDetailGenImage"
+        @save="saveAssetDetail"
+      />
 
-      <div v-if="assetDetail.open && assetDetail.item" class="overlay asset-detail-overlay" @click.self="closeAssetDetail">
-        <section
-          class="dialog asset-detail-dialog"
-          role="dialog"
-          aria-modal="true"
-          :aria-label="t('episode.asset.detailTitle', { type: assetTypeLabel(assetDetail.type) })"
-        >
-          <header class="dialog-head asset-detail-head">
-            <div class="asset-detail-title-block">
-              <span class="asset-detail-kicker">{{ assetTypeLabel(assetDetail.type) }}</span>
-              <h2 class="asset-detail-title">{{ assetDetailTitle(assetDetail) }}</h2>
-            </div>
-            <div class="asset-detail-head-actions">
-              <span class="tag" v-if="assetDetail.type === 'character'">{{ assetDetail.item.role || t('common.role') }}</span>
-              <span class="tag" v-else-if="assetDetail.type === 'prop'">{{ assetDetail.item.type || t('common.prop') }}</span>
-              <span class="tag" v-else>{{ assetDetail.item.time || t('episode.asset.noTime') }}</span>
-              <button class="btn btn-ghost btn-icon" @click="closeAssetDetail">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-              </button>
-            </div>
-          </header>
-
-          <div class="dialog-body asset-detail-body">
-            <div class="asset-detail-shell">
-              <aside class="asset-detail-preview-panel">
-                <div class="asset-detail-section-title">
-                  <span>{{ t('episode.asset.visualPreview') }}</span>
-                  <span :class="['asset-detail-state', assetImageSrc(assetDetail.item) ? 'is-ready' : '']">
-                    {{ assetImageSrc(assetDetail.item) ? t('episode.asset.ready') : t('episode.asset.todo') }}
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  class="asset-detail-media-frame"
-                  :disabled="!assetImageSrc(assetDetail.item)"
-                  @click.stop="openImageViewer(assetImageSrc(assetDetail.item), assetDetailImageTitle(assetDetail))"
-                >
-                  <img
-                    v-if="assetImageSrc(assetDetail.item)"
-                    :src="thumbOf(assetImageSrc(assetDetail.item))"
-                    class="previewable-image"
-                    @error="thumbFallback($event, assetImageSrc(assetDetail.item))"
-                  />
-                  <span v-else class="asset-detail-media-empty">
-                    <svg v-if="assetDetail.type === 'character'" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                    <svg v-else-if="assetDetail.type === 'prop'" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
-                    <svg v-else width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-                  </span>
-                </button>
-
-                <div class="asset-detail-meta-row">
-                  <div class="asset-detail-meta-item">
-                    <span>{{ t('episode.asset.kindLabel') }}</span>
-                    <strong>{{ assetDetail.type === 'character' ? t('episode.asset.charPortrait') : assetDetail.type === 'prop' ? t('common.prop') : t('episode.asset.sceneImage') }}</strong>
-                  </div>
-                  <div class="asset-detail-meta-item">
-                    <span>{{ assetDetail.type === 'character' ? t('episode.asset.roleLabel') : assetDetail.type === 'prop' ? t('episode.asset.propTypeLabel') : t('episode.asset.timeLabel') }}</span>
-                    <strong>{{ assetDetail.type === 'character' ? (assetDetail.item.role || t('common.role')) : assetDetail.type === 'prop' ? (assetDetail.item.type || t('common.prop')) : (assetDetail.item.time || t('episode.asset.noTime')) }}</strong>
-                  </div>
-                </div>
-                <CharacterVoice v-if="assetDetail.type === 'character'" :key="assetDetail.item.id" :character="assetDetail.item" @updated="updateCharacterVoice" />
-              </aside>
-
-              <section class="asset-detail-editor-panel">
-                <div class="asset-detail-section-title">
-                  <span>{{ t('episode.asset.editInfo') }}</span>
-                  <span class="dim">{{ assetDetail.type === 'character' ? t('episode.asset.editHintChar') : assetDetail.type === 'prop' ? t('episode.asset.editHintProp') : t('episode.asset.editHintScene') }}</span>
-                </div>
-
-                <div v-if="assetDetail.type === 'prop'" class="asset-detail-edit-grid asset-detail-edit-grid--prop">
-                  <label class="asset-detail-edit-field">
-                    <span>{{ t('episode.asset.appearanceOfObject') }}</span>
-                    <textarea
-                      v-model="assetDetailDraft.description"
-                      class="textarea asset-detail-textarea"
-                      rows="6"
-                      :placeholder="t('episode.asset.appearancePlaceholder')"
-                    />
-                  </label>
-                </div>
-
-                <div v-else :class="['asset-detail-edit-grid', `asset-detail-edit-grid--${assetDetail.type}`]">
-                  <label v-if="assetDetail.type === 'character'" class="asset-detail-edit-field">
-                    <span>{{ t('episode.asset.appearanceField') }}</span>
-                    <textarea
-                      v-model="assetDetailDraft.appearance"
-                      class="textarea asset-detail-textarea"
-                      rows="6"
-                      :placeholder="t('episode.asset.appearanceFieldPlaceholder')"
-                    />
-                  </label>
-                  <label v-if="assetDetail.type === 'character'" class="asset-detail-edit-field">
-                    <span>{{ t('episode.asset.stylingField') }}</span>
-                    <textarea
-                      v-model="assetDetailDraft.styling"
-                      class="textarea asset-detail-textarea"
-                      rows="6"
-                      :placeholder="t('episode.asset.stylingFieldPlaceholder')"
-                    />
-                  </label>
-                  <label v-if="assetDetail.type === 'scene'" class="asset-detail-edit-field">
-                    <span>{{ t('episode.asset.sceneDescField') }}</span>
-                    <textarea
-                      v-model="assetDetailDraft.prompt"
-                      class="textarea asset-detail-textarea"
-                      rows="5"
-                      :placeholder="t('episode.asset.sceneDescPlaceholder')"
-                    />
-                  </label>
-                  <label v-if="assetDetail.type === 'scene'" class="asset-detail-edit-field">
-                    <span>{{ t('episode.asset.sceneLightField') }}</span>
-                    <textarea
-                      v-model="assetDetailDraft.lighting"
-                      class="textarea asset-detail-textarea"
-                      rows="5"
-                      :placeholder="t('episode.asset.sceneLightPlaceholder')"
-                    />
-                  </label>
-                </div>
-
-              </section>
-            </div>
-
-            <section class="asset-detail-prompt-panel">
-              <div class="asset-detail-section-title">
-                <span>{{ assetDetail.type === 'character' ? t('episode.asset.finalPromptTurnaround') : assetDetail.type === 'scene' ? t('episode.asset.finalPromptFixed') : t('episode.asset.finalPromptWhiteBg') }}</span>
-                <div class="asset-detail-prompt-head-actions">
-                  <button
-                    class="btn btn-sm"
-                    :disabled="isGeneratingPrompt(assetDetail.type, assetDetail.item.id) || isAssetImagePending(assetDetail.type, assetDetail.item.id)"
-                    @click="genAssetFinalPrompt"
-                  >
-                    <Loader2 v-if="isGeneratingPrompt(assetDetail.type, assetDetail.item.id)" :size="11" class="animate-spin" />
-                    {{ isGeneratingPrompt(assetDetail.type, assetDetail.item.id) ? t('episode.asset.generating') : (assetFinalPrompt ? t('episode.asset.regenPrompt') : t('episode.asset.genPrompt')) }}
-                  </button>
-                  <span :class="['asset-detail-state', assetFinalPrompt && 'is-ready']">
-                    {{ assetFinalPrompt ? t('episode.asset.ready') : t('episode.asset.todo') }}
-                  </span>
-                  <button
-                    v-if="assetPromptDraft"
-                    class="btn btn-ghost btn-sm asset-detail-copy-btn"
-                    @click="copyAssetFinalPrompt"
-                  >
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                    {{ t('common.copy') }}
-                  </button>
-                </div>
-              </div>
-              <textarea
-                :value="assetPromptDraft"
-                @input="onAssetPromptInput"
-                class="textarea asset-detail-prompt-textarea"
-                rows="5"
-                :placeholder="assetDetail.type === 'character'
-                  ? t('episode.asset.promptPlaceholderChar')
-                  : assetDetail.type === 'scene'
-                    ? t('episode.asset.promptPlaceholderScene')
-                    : t('episode.asset.promptPlaceholderProp')"
-              />
-              <p class="asset-detail-prompt-hint">
-                {{ assetDetail.type === 'character'
-                  ? t('episode.asset.promptHintChar')
-                  : assetDetail.type === 'scene'
-                    ? t('episode.asset.promptHintScene')
-                    : t('episode.asset.promptHintProp') }}
-              </p>
-            </section>
-          </div>
-
-          <footer class="dialog-foot asset-detail-foot">
-            <div class="asset-detail-secondary-actions">
-              <button class="btn btn-danger" @click="askDeleteAsset(assetDetail.type, assetDetail.item)">{{ t('common.delete') }}</button>
-              <button class="btn" @click="closeAssetDetail">{{ t('common.close') }}</button>
-            </div>
-            <div class="asset-detail-primary-actions">
-              <button
-                class="btn"
-                :disabled="isUploadingAsset(assetDetail.type, assetDetail.item.id)"
-                @click="uploadAssetImage(assetDetail.type, assetDetail.item.id)"
-              >
-                <Loader2 v-if="isUploadingAsset(assetDetail.type, assetDetail.item.id)" :size="11" class="animate-spin" />
-                <svg v-else width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                {{ t('episode.asset.uploadImage') }}
-              </button>
-              <button
-                v-if="assetDetail.type === 'character'"
-                class="btn"
-                :disabled="isPendingCharImage(assetDetail.item.id)"
-                @click="genCharImg(assetDetail.item.id)"
-              >
-                {{ assetImageSrc(assetDetail.item) ? t('episode.asset.regenPortrait') : (isPendingCharImage(assetDetail.item.id) ? t('episode.asset.generating') : t('episode.asset.genPortrait')) }}
-              </button>
-              <button
-                v-else-if="assetDetail.type === 'scene'"
-                class="btn"
-                :disabled="isPendingSceneImage(assetDetail.item.id)"
-                @click="genSceneImg(assetDetail.item.id)"
-              >
-                {{ assetImageSrc(assetDetail.item) ? t('episode.asset.regenScene') : (isPendingSceneImage(assetDetail.item.id) ? t('episode.asset.generating') : t('episode.asset.genScene')) }}
-              </button>
-              <button
-                v-else-if="assetDetail.type === 'prop'"
-                class="btn"
-                :disabled="isPendingPropImage(assetDetail.item.id)"
-                @click="genPropImg(assetDetail.item.id)"
-              >
-                {{ assetImageSrc(assetDetail.item) ? t('episode.asset.regenProp') : (isPendingPropImage(assetDetail.item.id) ? t('episode.asset.generating') : t('episode.asset.genProp')) }}
-              </button>
-              <button class="btn btn-primary" :disabled="savingAssetDetail" @click="saveAssetDetail">
-                <Loader2 v-if="savingAssetDetail" :size="12" class="animate-spin" />
-                {{ t('episode.asset.saveChanges') }}
-              </button>
-            </div>
-          </footer>
-        </section>
-      </div>
-
-      <div v-if="imageViewer.open && imageViewer.src" class="overlay image-viewer-overlay" @click.self="closeImageViewer">
-        <div class="dialog image-viewer-dialog">
-          <div class="image-viewer-head">
-            <div class="image-viewer-title">{{ imageViewer.title || t('episode.viewer.imagePreview') }}</div>
-            <button class="btn btn-ghost btn-icon" @click="closeImageViewer">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            </button>
-          </div>
-          <div class="image-viewer-body">
-            <img :src="imageViewer.src" :alt="imageViewer.title || t('episode.viewer.imagePreview')" class="image-viewer-img" />
-          </div>
-        </div>
-      </div>
-
-      <div v-if="previewShot" class="overlay image-viewer-overlay" @click.self="previewShot = null">
-        <div class="dialog image-viewer-dialog merge-viewer-dialog">
-          <div class="image-viewer-head">
-            <div class="image-viewer-title">{{ t('episode.export.shotPreview', { n: shotNumberOf(previewShot) }) }}</div>
-            <span v-if="previewShot.duration" class="dim" style="font-size:11px">{{ previewShot.duration }}s</span>
-            <a :href="'/' + getVideoUrl(previewShot)" download class="btn btn-sm" style="margin-left:auto">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              {{ t('common.download') }}
-            </a>
-            <button class="btn btn-ghost btn-icon" @click="previewShot = null">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            </button>
-          </div>
-          <div class="merge-viewer-body">
-            <video
-              :key="previewShot.id"
-              :src="'/' + getVideoUrl(previewShot)"
-              controls
-              autoplay
-              playsinline
-              class="merge-viewer-video"
-            />
-          </div>
-        </div>
-      </div>
-
-      <div v-if="activeMerge" class="overlay image-viewer-overlay" @click.self="activeMerge = null">
-        <div class="dialog image-viewer-dialog merge-viewer-dialog">
-          <div class="image-viewer-head">
-            <div class="image-viewer-title">{{ t('episode.viewer.filmPreview') }}</div>
-            <span class="dim" style="font-size:11px">{{ formatHistoryTime(activeMerge.created_at) }}<template v-if="activeMerge.duration"> · {{ activeMerge.duration }}s</template></span>
-            <a :href="'/' + activeMerge.merged_url" download class="btn btn-sm" style="margin-left:auto">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              {{ t('episode.viewer.downloadFilm') }}
-            </a>
-            <button class="btn btn-ghost btn-icon" @click="activeMerge = null">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            </button>
-          </div>
-          <div class="merge-viewer-body">
-            <video
-              :key="activeMerge.id"
-              :src="'/' + activeMerge.merged_url"
-              controls
-              autoplay
-              playsinline
-              class="merge-viewer-video"
-            />
-          </div>
-        </div>
-      </div>
-
-      <div v-if="assetCreate.open" class="overlay" @click.self="assetCreate.open = false">
-        <div class="dialog asset-create-dialog">
-          <header class="dialog-head">
-            <h2 class="dialog-title">{{ t('episode.create.title', { type: assetCreateTypeLabel }) }}</h2>
-            <button class="btn btn-ghost btn-icon" @click="assetCreate.open = false">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            </button>
-          </header>
-          <div class="dialog-body asset-create-body">
-            <template v-if="assetCreate.type === 'character'">
-              <label class="field"><span class="field-label">{{ t('episode.create.name') }}</span><input v-model="assetCreateDraft.name" class="input" :placeholder="t('episode.create.namePlaceholderChar')" /></label>
-              <label class="field"><span class="field-label">{{ t('episode.create.roleField') }}</span><input v-model="assetCreateDraft.role" class="input" :placeholder="t('episode.create.rolePlaceholder')" /></label>
-              <label class="field"><span class="field-label">{{ t('episode.asset.appearanceField') }}</span><textarea v-model="assetCreateDraft.appearance" class="textarea" rows="3" :placeholder="t('episode.create.appearancePlaceholder')" /></label>
-              <label class="field"><span class="field-label">{{ t('episode.asset.stylingField') }}</span><textarea v-model="assetCreateDraft.styling" class="textarea" rows="2" :placeholder="t('episode.create.stylingPlaceholder')" /></label>
-            </template>
-            <template v-else-if="assetCreate.type === 'scene'">
-              <label class="field"><span class="field-label">{{ t('episode.create.location') }}</span><input v-model="assetCreateDraft.location" class="input" :placeholder="t('episode.create.locationPlaceholder')" /></label>
-              <label class="field"><span class="field-label">{{ t('episode.create.time') }}</span><input v-model="assetCreateDraft.time" class="input" :placeholder="t('episode.create.timePlaceholder')" /></label>
-              <label class="field"><span class="field-label">{{ t('episode.asset.sceneDescField') }}</span><textarea v-model="assetCreateDraft.prompt" class="textarea" rows="3" :placeholder="t('episode.create.sceneDescPlaceholder')" /></label>
-              <label class="field"><span class="field-label">{{ t('episode.asset.sceneLightField') }}</span><input v-model="assetCreateDraft.lighting" class="input" :placeholder="t('episode.create.lightPlaceholder')" /></label>
-            </template>
-            <template v-else>
-              <label class="field"><span class="field-label">{{ t('episode.create.name') }}</span><input v-model="assetCreateDraft.name" class="input" :placeholder="t('episode.create.namePlaceholderProp')" /></label>
-              <label class="field"><span class="field-label">{{ t('episode.create.typeField') }}</span><input v-model="assetCreateDraft.type" class="input" :placeholder="t('episode.create.typePlaceholder')" /></label>
-              <label class="field"><span class="field-label">{{ t('episode.asset.appearanceOfObject') }}</span><textarea v-model="assetCreateDraft.description" class="textarea" rows="3" :placeholder="t('episode.create.appearanceOnlyPlaceholder')" /></label>
-            </template>
-          </div>
-          <footer class="dialog-foot">
-            <button class="btn" @click="assetCreate.open = false">{{ t('common.cancel') }}</button>
-            <button class="btn btn-primary" :disabled="assetCreate.saving" @click="saveAssetCreate">
-              <Loader2 v-if="assetCreate.saving" :size="12" class="animate-spin" />
-              {{ t('common.add') }}
-            </button>
-          </footer>
-        </div>
-      </div>
-
-      <div v-if="batchVideoConfirm.open" class="overlay" @click.self="batchVideoConfirm.open = false">
-        <div class="dialog batch-video-dialog">
-          <header class="dialog-head">
-            <h2 class="dialog-title">{{ t('episode.vid.confirmTitle') }}</h2>
-            <button class="btn btn-ghost btn-icon" @click="batchVideoConfirm.open = false">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            </button>
-          </header>
-          <div class="dialog-body batch-video-body">
-            <div class="batch-video-row"><span>{{ t('episode.vid.confirmShots') }}</span><strong>{{ t('episode.vid.confirmShotsValue', { n: batchVideoConfirm.targets.length }) }}</strong></div>
-            <div class="batch-video-row"><span>{{ t('episode.vid.confirmTotal') }}</span><strong>{{ t('episode.vid.confirmApprox', { n: batchVideoTotalDuration }) }}</strong></div>
-            <div class="batch-video-row"><span>{{ t('episode.vid.confirmModel') }}</span><strong>{{ effectiveVideoModelLabel || t('episode.vid.defaultModel') }}</strong></div>
-            <div class="batch-video-row"><span>{{ t('episode.vid.confirmResolution') }}</span><strong>{{ episodeResolutionLabel }}</strong></div>
-            <p class="batch-video-note">{{ t('episode.vid.confirmNote') }}</p>
-          </div>
-          <footer class="dialog-foot">
-            <button class="btn" @click="batchVideoConfirm.open = false">{{ t('common.cancel') }}</button>
-            <button class="btn btn-primary" @click="confirmBatchVideos">{{ t('episode.vid.confirmStart', { n: batchVideoConfirm.targets.length }) }}</button>
-          </footer>
-        </div>
-      </div>
+      <EpisodeDialogs
+        :image-viewer="imageViewer"
+        :preview-shot="previewShot"
+        :shot-number="shotNumberOf(previewShot)"
+        :active-merge="activeMerge"
+        :asset-create="assetCreate"
+        :asset-create-draft="assetCreateDraft"
+        :asset-create-type-label="assetCreateTypeLabel"
+        :batch-video-confirm="batchVideoConfirm"
+        :batch-video-total-duration="batchVideoTotalDuration"
+        :batch-video-estimate="batchVideoEstimate"
+        :effective-video-model-label="effectiveVideoModelLabel"
+        :episode-resolution-label="episodeResolutionLabel"
+        :format-history-time="formatHistoryTime"
+        @close-image="closeImageViewer"
+        @close-shot-preview="previewShot = null"
+        @close-merge-preview="activeMerge = null"
+        @close-asset-create="assetCreate.open = false"
+        @save-asset-create="saveAssetCreate"
+        @close-batch-confirm="batchVideoConfirm.open = false"
+        @confirm-batch-videos="confirmBatchVideos"
+      />
 
       <ConfirmDialog
         :open="assetDelete.open"
@@ -1442,6 +1190,161 @@
         @confirm="confirmDeleteAsset"
         @cancel="assetDelete.open = false"
       />
+      <EpisodeSnapshotModal
+        :open="snapshotModal.open"
+        :episode-id="epId"
+        :type="snapshotModal.type"
+        @close="snapshotModal.open = false"
+        @restored="refresh"
+      />
+
+      <EpisodeRefPickerModal
+        :open="refPickerOpen"
+        :shot-number="selectedVideoTaskNumber"
+        :assets="refBindableAssets"
+        :bound-slots="boundRefSlots"
+        :unbound-mentioned="unboundMentionedAssets"
+        :ref-limit="refImageLimit"
+        :selected-batch-count="selectedVideoSbIds.length"
+        @close="refPickerOpen = false"
+        @toggle="asset => toggleShotBind(selectedSb, asset)"
+        @bind="asset => bindAssetOnShot(selectedSb, asset)"
+        @sync-mentioned="syncAllMentionedAssets"
+        @clear-all="clearShotBindings"
+        @change-styling="({ charId, stylingId }) => changeShotCharacterStyling(selectedSb, charId, stylingId)"
+        @preview="({ src, title }) => openImageViewer(src, title)"
+        @goto-generate="asset => { refPickerOpen = false; gotoGenerateRefAsset(asset) }"
+        @insert-mention="asset => { insertAssetMention(asset); toast.success(locale.startsWith('zh') ? `已插入 @${asset.mentionValue}` : `Inserted @${asset.mentionValue}`) }"
+        @open-batch-bind="openBatchBindFromPicker"
+      />
+
+      <!-- Batch Bind Reference Assets Modal -->
+      <div v-if="batchBind.open" class="modal-overlay" @click.self="batchBind.open = false">
+        <div class="modal-dialog batch-bind-dialog">
+          <div class="modal-head">
+            <div>
+              <div class="modal-title">{{ locale.startsWith('zh') ? '批量绑定参考素材' : 'Batch Bind Reference Assets' }}</div>
+              <div class="modal-sub">
+                {{ locale.startsWith('zh')
+                  ? `将应用到 ${batchBindTargetSbs.length} 个分镜（${batchBindSummaryLabel}）`
+                  : `Applies to ${batchBindTargetSbs.length} shot(s)` }}
+              </div>
+            </div>
+            <button type="button" class="btn btn-ghost btn-icon btn-sm" @click="batchBind.open = false">
+              <X :size="15" />
+            </button>
+          </div>
+
+          <div class="modal-body batch-bind-body">
+            <!-- Scene: single choice (keep / clear / set specific scene) -->
+            <div v-if="scenes.length" class="batch-bind-section">
+              <div class="batch-bind-label">
+                <span>{{ t('common.scene') }}</span>
+                <span class="batch-bind-hint">{{ locale.startsWith('zh') ? '单选统一设置' : 'Set scene' }}</span>
+              </div>
+              <div class="ref-capsule-wrap">
+                <button
+                  type="button"
+                  :class="['ref-capsule-btn', { bound: batchBind.sceneMode === 'keep' }]"
+                  @click="batchBind.sceneMode = 'keep'; batchBind.sceneId = null"
+                >
+                  {{ locale.startsWith('zh') ? '保持不变' : 'Keep' }}
+                </button>
+                <button
+                  type="button"
+                  :class="['ref-capsule-btn is-danger-opt', { bound: batchBind.sceneMode === 'clear' }]"
+                  @click="batchBind.sceneMode = 'clear'; batchBind.sceneId = null"
+                >
+                  {{ locale.startsWith('zh') ? '清空场景' : 'Clear' }}
+                </button>
+                <button
+                  v-for="sc in scenes"
+                  :key="sc.id"
+                  type="button"
+                  :class="['ref-capsule-btn is-scene', { bound: batchBind.sceneMode === 'set' && batchBind.sceneId === sc.id }]"
+                  @click="batchBind.sceneMode = 'set'; batchBind.sceneId = sc.id"
+                >
+                  <span class="ref-capsule-avatar">
+                    <img v-if="sc.image_url || sc.imageUrl" :src="thumbOf(assetImageSrc(sc))" alt="" />
+                    <span v-else>{{ t('episode.ref.shortScene') }}</span>
+                  </span>
+                  <span class="ref-capsule-name">{{ sc.location }}</span>
+                  <Check v-if="batchBind.sceneMode === 'set' && batchBind.sceneId === sc.id" :size="10" />
+                </button>
+              </div>
+            </div>
+
+            <!-- Characters: 3-state (keep -> add -> remove) -->
+            <div v-if="visualChars.length" class="batch-bind-section">
+              <div class="batch-bind-label">
+                <span>{{ t('common.role') }}</span>
+                <span class="batch-bind-hint">{{ locale.startsWith('zh') ? '点击循环：不变 → +追加 → -移除' : 'Click: keep → +add → -remove' }}</span>
+              </div>
+              <div class="ref-capsule-wrap">
+                <button
+                  v-for="ch in visualChars"
+                  :key="ch.id"
+                  type="button"
+                  :class="['ref-capsule-btn is-character', {
+                    'is-batch-add': batchBind.charOps[ch.id] === 'add',
+                    'is-batch-rem': batchBind.charOps[ch.id] === 'remove',
+                  }]"
+                  @click="cycleBatchBindOp('charOps', ch.id)"
+                >
+                  <span class="ref-capsule-avatar">
+                    <img v-if="ch.image_url || ch.imageUrl" :src="thumbOf(assetImageSrc(ch))" alt="" />
+                    <span v-else>{{ t('episode.ref.shortChar') }}</span>
+                  </span>
+                  <span class="ref-capsule-name">{{ ch.name }}</span>
+                  <span v-if="batchBind.charOps[ch.id] === 'add'" class="batch-op-badge is-add">+</span>
+                  <span v-else-if="batchBind.charOps[ch.id] === 'remove'" class="batch-op-badge is-rem">−</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Props: 3-state (keep -> add -> remove) -->
+            <div v-if="propItems.length" class="batch-bind-section">
+              <div class="batch-bind-label">
+                <span>{{ t('common.prop') }}</span>
+                <span class="batch-bind-hint">{{ locale.startsWith('zh') ? '点击循环：不变 → +追加 → -移除' : 'Click: keep → +add → -remove' }}</span>
+              </div>
+              <div class="ref-capsule-wrap">
+                <button
+                  v-for="pr in propItems"
+                  :key="pr.id"
+                  type="button"
+                  :class="['ref-capsule-btn is-prop', {
+                    'is-batch-add': batchBind.propOps[pr.id] === 'add',
+                    'is-batch-rem': batchBind.propOps[pr.id] === 'remove',
+                  }]"
+                  @click="cycleBatchBindOp('propOps', pr.id)"
+                >
+                  <span class="ref-capsule-avatar">
+                    <img v-if="pr.image_url || pr.imageUrl" :src="thumbOf(assetImageSrc(pr))" alt="" />
+                    <span v-else>{{ t('episode.ref.shortProp') }}</span>
+                  </span>
+                  <span class="ref-capsule-name">{{ pr.name }}</span>
+                  <span v-if="batchBind.propOps[pr.id] === 'add'" class="batch-op-badge is-add">+</span>
+                  <span v-else-if="batchBind.propOps[pr.id] === 'remove'" class="batch-op-badge is-rem">−</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-foot">
+            <button type="button" class="btn" @click="batchBind.open = false">{{ t('common.cancel') }}</button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              :disabled="batchBind.saving || !hasBatchBindChanges"
+              @click="applyBatchBind"
+            >
+              <Loader2 v-if="batchBind.saving" :size="13" class="animate-spin" />
+              {{ locale.startsWith('zh') ? `应用到 ${batchBindTargetSbs.length} 个分镜` : `Apply to ${batchBindTargetSbs.length} shots` }}
+            </button>
+          </div>
+        </div>
+      </div>
     </main>
     </div>
   </div>
@@ -1452,18 +1355,31 @@ import { toast } from 'vue-sonner'
 import { useI18n } from 'vue-i18n'
 import {
   Users, FileText, FolderKanban, Clapperboard, Download, Loader2,
-  Plus, X, ListTodo, CircleHelp,
+  Plus, X, ListTodo, CircleHelp, History, ArrowRight,
+  Play, Square, SkipBack, SkipForward, Maximize2, Film,
+  Link2, AtSign, Sparkles, Check,
 } from 'lucide-vue-next'
 import { api, dramaAPI, episodeAPI, storyboardAPI, characterAPI, sceneAPI, propAPI, taskAPI, mergeAPI, aiConfigAPI, uploadAPI } from '~/composables/useApi'
 import { startTour, autoTour } from '~/composables/useTour'
 import { useAgent } from '~/composables/useAgent'
+import { useFiremuxPricing } from '~/composables/useFiremuxPricing'
 import { resolveTextModelSelection } from '~/utils/text-model-selection'
-import { toastError, mapError, MODERATION_RE } from '~/composables/useToast'
+import { toastError, mapError, parseErrorDetail, MODERATION_RE } from '~/composables/useToast'
 import LocaleSwitcher from '~/components/LocaleSwitcher.vue'
+import EpisodeSnapshotModal from '~/components/EpisodeSnapshotModal.vue'
+import StudioTopbar from '~/components/episode/StudioTopbar.vue'
+import StudioSidebar from '~/components/episode/StudioSidebar.vue'
+import StageScriptPanel from '~/components/episode/StageScriptPanel.vue'
+import StageExportPanel from '~/components/episode/StageExportPanel.vue'
+import EpisodeTaskDrawer from '~/components/episode/EpisodeTaskDrawer.vue'
+import EpisodeAssetDetailModal from '~/components/episode/EpisodeAssetDetailModal.vue'
+import EpisodeDialogs from '~/components/episode/EpisodeDialogs.vue'
+import EpisodeRefPickerModal from '~/components/episode/EpisodeRefPickerModal.vue'
+import ShotTakesPanel from '~/components/episode/ShotTakesPanel.vue'
 
 definePageMeta({ layout: 'studio' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const route = useRoute()
 const dramaId = Number(route.params.id)
@@ -1483,7 +1399,38 @@ const storedPanel = (() => {
 // 首个 refresh 时若已恢复面板位置，跳过按内容自动重置 scriptStep
 let panelRestored = !!storedPanel
 const panel = ref(['production', 'export'].includes(storedPanel?.panel) ? storedPanel.panel : 'script')
-const { running: rn, runningType: rt, run: runAgent } = useAgent()
+const { running: rn, runningType: rt, stepLabel: agentStepLabel, abort: abortAgent, run: runAgent } = useAgent()
+const {
+  ensureFiremuxPricing,
+  isFiremuxConfig,
+  formatFiremuxUnitBadge,
+  formatCostPair,
+  estimateFiremuxVideoCost,
+} = useFiremuxPricing()
+const firemuxCostSummary = ref(null)
+const burnSubtitlesOnMerge = ref(false)
+const snapshotModal = ref({ open: false, type: 'script' })
+function openSnapshots(type) {
+  snapshotModal.value = { open: true, type }
+}
+function triggerAssetDetailGenImage() {
+  const id = assetDetail.value?.item?.id
+  if (!id) return
+  if (assetDetail.value.type === 'character') {
+    if (activeStylingId.value != null) genCharStylingImg(id, activeStylingId.value)
+    else genCharImg(id)
+  } else if (assetDetail.value.type === 'scene') genSceneImg(id)
+  else genPropImg(id)
+}
+function triggerAssetDetailUploadImage() {
+  const id = assetDetail.value?.item?.id
+  if (!id) return
+  if (assetDetail.value.type === 'character' && activeStylingId.value != null) {
+    uploadCharStylingImage(id, activeStylingId.value)
+    return
+  }
+  uploadAssetImage(assetDetail.value.type, id)
+}
 
 const localRaw = ref(''), localScript = ref('')
 const rawContent = computed(() => episode.value?.content || '')
@@ -1535,9 +1482,10 @@ watch([panel, scriptStep, prodTab], ([p, s, pt]) => {
   try { localStorage.setItem(PANEL_STORE_KEY, JSON.stringify({ panel: p, scriptStep: s, prodTab: pt })) } catch { /* 静默 */ }
 })
 // ===== 视频制作三栏宽度：拖拽调节 + 全局持久化（双击分隔条恢复默认） =====
-const VIDEO_COL_STORE_KEY = 'huobao:workbench:video-cols'
-const VIDEO_COL_DEFAULTS = { left: 236, right: 340 }
-const VIDEO_COL_LIMITS = { left: [180, 420], right: [260, 560] }
+const VIDEO_COL_STORE_KEY = 'huobao:workbench:video-cols-v2'
+const VIDEO_COL_DEFAULTS = { left: 256, right: 320 }
+const VIDEO_COL_LIMITS = { left: [196, 420], right: [256, 520] }
+const assetCategoryFilter = ref('all')
 const storedVideoCols = (() => {
   try {
     const c = JSON.parse(localStorage.getItem(VIDEO_COL_STORE_KEY) || 'null')
@@ -1616,6 +1564,7 @@ function toggleSidebar() {
 function chatModelOverride() { return resolveTextModelSelection(textModelOptions.value, chatModel.value).model }
 function chatConfigId() { return resolveTextModelSelection(textModelOptions.value, chatModel.value).configId }
 const pendingCharImageIds = ref([])
+const pendingStylingImageIds = ref([])
 const pendingSceneImageIds = ref([])
 const pendingPropImageIds = ref([])
 const pendingVideoIds = ref([])
@@ -1660,7 +1609,9 @@ function updateCharacterVoice(id, voice) {
   if (character) Object.assign(character, patch)
   if (assetDetail.value.type === 'character' && assetDetail.value.item?.id === id) Object.assign(assetDetail.value.item, patch)
 }
-const assetDetailDraft = ref({ appearance: '', styling: '', prompt: '', lighting: '', description: '' })
+const assetDetailDraft = ref({ appearance: '', styling: '', stylingName: '', prompt: '', lighting: '', description: '' })
+const activeStylingId = ref(null)
+const creatingStyling = ref(false)
 // 最终提示词手动编辑：dirty 时才随保存提交，避免无修改保存误清空 Agent 生成的提示词
 const assetPromptDraft = ref('')
 const assetPromptDirty = ref(false)
@@ -1668,6 +1619,78 @@ const savingAssetDetail = ref(false)
 
 function isPendingCharImage(id) {
   return pendingCharImageIds.value.includes(id)
+}
+function isPendingStylingImage(stylingId) {
+  return pendingStylingImageIds.value.includes(stylingId)
+}
+
+function getActiveDetailStylingCard() {
+  if (assetDetail.value.type !== 'character' || activeStylingId.value == null) return null
+  return (assetDetail.value.item?.stylings || []).find(s => Number(s.id) === Number(activeStylingId.value)) || null
+}
+
+function selectCharacterStylingTab(stylingId) {
+  if (assetDetail.value.type !== 'character' || !assetDetail.value.item) return
+  activeStylingId.value = stylingId ?? null
+  const item = assetDetail.value.item
+  const card = getActiveDetailStylingCard()
+  assetDetailDraft.value = {
+    ...assetDetailDraft.value,
+    stylingName: card ? (card.name || '') : '',
+    styling: card ? (card.styling || '') : (item.styling || ''),
+  }
+  assetPromptDraft.value = card
+    ? (card.final_prompt || card.finalPrompt || '')
+    : (item.final_prompt || item.finalPrompt || '')
+  assetPromptDirty.value = false
+}
+
+async function createCharacterStyling(name) {
+  const char = assetDetail.value.item
+  if (!char?.id || creatingStyling.value) return
+  const cleanName = String(name || '').trim()
+  if (!cleanName) {
+    toast.warning(t('episode.styling.nameRequired'))
+    return
+  }
+  creatingStyling.value = true
+  try {
+    const created = await characterAPI.createStyling(char.id, { name: cleanName })
+    const syncList = (target) => {
+      if (!target) return
+      if (!Array.isArray(target.stylings)) target.stylings = []
+      if (!target.stylings.some(s => s.id === created.id)) target.stylings.push(created)
+    }
+    syncList(char)
+    syncList(chars.value.find(c => c.id === char.id))
+    selectCharacterStylingTab(created.id)
+    toast.success(t('episode.styling.created', { name: cleanName }))
+  } catch (e) {
+    toastError(e)
+  } finally {
+    creatingStyling.value = false
+  }
+}
+
+async function askDeleteCharacterStyling(card) {
+  const char = assetDetail.value.item
+  if (!char?.id || !card?.id) return
+  if (!window.confirm(t('episode.styling.confirmDeleteCard', { name: card.name }))) return
+  try {
+    await characterAPI.delStyling(char.id, card.id)
+    const prune = (target) => {
+      if (target && Array.isArray(target.stylings)) {
+        target.stylings = target.stylings.filter(s => s.id !== card.id)
+      }
+    }
+    prune(char)
+    prune(chars.value.find(c => c.id === char.id))
+    selectCharacterStylingTab(null)
+    toast.success(t('episode.styling.deleted'))
+    await refresh()
+  } catch (e) {
+    toastError(e)
+  }
 }
 
 function openImageViewer(src, title = '') {
@@ -1679,23 +1702,31 @@ function closeImageViewer() {
   imageViewer.value = { open: false, src: '', title: '' }
 }
 
-function openAssetDetail(type, item) {
+function openAssetDetail(type, item, initialStylingId = null) {
   if (!item) return
   assetDetail.value = { open: true, type, item }
+  activeStylingId.value = type === 'character' ? (initialStylingId ?? null) : null
+  const card = type === 'character' && activeStylingId.value != null
+    ? (item.stylings || []).find(s => Number(s.id) === Number(activeStylingId.value))
+    : null
   assetDetailDraft.value = {
     appearance: item.appearance || '',
-    styling: item.styling || '',
+    styling: card ? (card.styling || '') : (item.styling || ''),
+    stylingName: card ? (card.name || '') : '',
     prompt: item.prompt || (type === 'prop' ? '' : item.description) || '',
     lighting: item.lighting || '',
     description: item.description || '',
   }
-  assetPromptDraft.value = item.final_prompt || item.finalPrompt || ''
+  assetPromptDraft.value = card
+    ? (card.final_prompt || card.finalPrompt || '')
+    : (item.final_prompt || item.finalPrompt || '')
   assetPromptDirty.value = false
 }
 
 function closeAssetDetail() {
   assetDetail.value = { open: false, type: '', item: null }
-  assetDetailDraft.value = { appearance: '', styling: '', prompt: '', lighting: '', description: '' }
+  activeStylingId.value = null
+  assetDetailDraft.value = { appearance: '', styling: '', stylingName: '', prompt: '', lighting: '', description: '' }
   assetPromptDraft.value = ''
   assetPromptDirty.value = false
 }
@@ -1778,12 +1809,54 @@ function onAssetPromptInput(event) {
 
 const assetFinalPrompt = computed(() => {
   const item = assetDetail.value?.item
+  if (assetDetail.value?.type === 'character' && activeStylingId.value != null) {
+    const card = (item?.stylings || []).find(s => Number(s.id) === Number(activeStylingId.value))
+    return card?.final_prompt || card?.finalPrompt || ''
+  }
   return item?.final_prompt || item?.finalPrompt || ''
+})
+
+const isCurrentDetailGeneratingPrompt = computed(() => {
+  const item = assetDetail.value?.item
+  if (!item) return false
+  if (assetDetail.value.type === 'character' && activeStylingId.value != null) {
+    return isGeneratingPrompt('styling', activeStylingId.value)
+  }
+  return isGeneratingPrompt(assetDetail.value.type, item.id)
+})
+
+const isCurrentDetailImagePending = computed(() => {
+  const item = assetDetail.value?.item
+  if (!item) return false
+  if (assetDetail.value.type === 'character' && activeStylingId.value != null) {
+    return isPendingStylingImage(activeStylingId.value) || isGeneratingPrompt('styling', activeStylingId.value)
+  }
+  return isAssetImagePending(assetDetail.value.type, item.id)
+})
+
+const isCurrentDetailUploading = computed(() => {
+  const item = assetDetail.value?.item
+  if (!item) return false
+  if (assetDetail.value.type === 'character' && activeStylingId.value != null) {
+    return isUploadingAsset('styling', activeStylingId.value)
+  }
+  return isUploadingAsset(assetDetail.value.type, item.id)
 })
 
 /** 把生成好的最终提示词同步到列表项与弹窗项 */
 function applyFinalPrompt(type, id, fp) {
   const patch = { final_prompt: fp, finalPrompt: fp }
+  if (type === 'styling') {
+    for (const ch of chars.value) {
+      const card = (ch.stylings || []).find(s => Number(s.id) === Number(id))
+      if (card) Object.assign(card, patch)
+    }
+    if (assetDetail.value.open && assetDetail.value.type === 'character') {
+      const modalCard = (assetDetail.value.item?.stylings || []).find(s => Number(s.id) === Number(id))
+      if (modalCard) Object.assign(modalCard, patch)
+    }
+    return
+  }
   const list = type === 'character' ? chars.value : type === 'scene' ? scenes.value : propItems.value
   const target = list.find(x => x.id === id)
   if (target) Object.assign(target, patch)
@@ -1808,16 +1881,18 @@ function isAssetImagePending(type, id) {
  * force=true 时忽略已有提示词强制重新生成
  * 返回最终提示词；生成失败由接口抛错，Agent 返回空时返回 ''
  */
-async function ensureAssetPrompt(type, id, force = false) {
+async function ensureAssetPrompt(type, id, force = false, parentCharId = null) {
   const key = `${type}:${id}`
   if (generatingPromptKeys.value.includes(key)) return ''
   generatingPromptKeys.value.push(key)
   try {
-    const res = type === 'character'
-      ? await characterAPI.generatePrompt(id, epId.value, force, chatModelOverride(), chatConfigId())
-      : type === 'scene'
-        ? await sceneAPI.generatePrompt(id, epId.value, force, chatModelOverride(), chatConfigId())
-        : await propAPI.generatePrompt(id, epId.value, force, chatModelOverride(), chatConfigId())
+    const res = type === 'styling'
+      ? await characterAPI.generateStylingPrompt(parentCharId, id, epId.value, force, chatModelOverride(), chatConfigId())
+      : type === 'character'
+        ? await characterAPI.generatePrompt(id, epId.value, force, chatModelOverride(), chatConfigId())
+        : type === 'scene'
+          ? await sceneAPI.generatePrompt(id, epId.value, force, chatModelOverride(), chatConfigId())
+          : await propAPI.generatePrompt(id, epId.value, force, chatModelOverride(), chatConfigId())
     const fp = res?.final_prompt || res?.finalPrompt || ''
     if (fp) applyFinalPrompt(type, id, fp)
     return fp
@@ -1832,7 +1907,9 @@ async function genAssetFinalPrompt() {
   if (!detail.open || !detail.item?.id) return
   const force = !!assetFinalPrompt.value
   try {
-    const fp = await ensureAssetPrompt(detail.type, detail.item.id, force)
+    const fp = detail.type === 'character' && activeStylingId.value != null
+      ? await ensureAssetPrompt('styling', activeStylingId.value, force, detail.item.id)
+      : await ensureAssetPrompt(detail.type, detail.item.id, force)
     if (!fp) throw new Error(t('episode.asset.promptGenFailedRetry'))
     assetPromptDraft.value = fp
     assetPromptDirty.value = false
@@ -1857,7 +1934,63 @@ async function saveAssetDetail() {
   const detail = assetDetail.value
   if (!detail.open || !detail.item?.id) return
   const item = detail.item
-  // 只提交真正修改过的字段：无修改保存不应触发后端的提示词失效置空
+
+  // 分支 A：角色且当前处于某套变体「造型卡」标签页
+  if (detail.type === 'character' && activeStylingId.value != null) {
+    const card = getActiveDetailStylingCard()
+    if (!card) return
+    const charPayload = {}
+    if (assetDetailDraft.value.appearance !== (item.appearance || '')) {
+      charPayload.appearance = assetDetailDraft.value.appearance
+    }
+    const cardPayload = {}
+    const nextName = String(assetDetailDraft.value.stylingName || '').trim()
+    if (!nextName) {
+      toast.warning(t('episode.styling.nameRequired'))
+      return
+    }
+    if (nextName !== (card.name || '')) cardPayload.name = nextName
+    const stylingTextChanged = assetDetailDraft.value.styling !== (card.styling || '')
+    if (stylingTextChanged) cardPayload.styling = assetDetailDraft.value.styling
+    if (assetPromptDirty.value) cardPayload.final_prompt = assetPromptDraft.value.trim() || ''
+
+    const hasCharDiff = Object.keys(charPayload).length > 0
+    const hasCardDiff = Object.keys(cardPayload).length > 0
+    if (!hasCharDiff && !hasCardDiff) {
+      toast.info(t('episode.asset.noChanges'))
+      return
+    }
+    savingAssetDetail.value = true
+    try {
+      if (hasCharDiff) {
+        await characterAPI.update(item.id, charPayload)
+        Object.assign(item, charPayload)
+        const targetChar = chars.value.find(x => x.id === item.id)
+        if (targetChar) Object.assign(targetChar, charPayload)
+      }
+      if (hasCardDiff) {
+        const updated = await characterAPI.updateStyling(item.id, card.id, cardPayload)
+        const patch = updated || {
+          ...cardPayload,
+          final_prompt: assetPromptDirty.value ? (cardPayload.final_prompt || null) : (stylingTextChanged ? null : card.final_prompt),
+        }
+        Object.assign(card, patch)
+        const targetChar = chars.value.find(x => x.id === item.id)
+        const listCard = (targetChar?.stylings || []).find(s => Number(s.id) === Number(card.id))
+        if (listCard) Object.assign(listCard, patch)
+        assetPromptDraft.value = card.final_prompt || card.finalPrompt || ''
+      }
+      assetPromptDirty.value = false
+      toast.success(t('episode.asset.saved'))
+    } catch (e) {
+      toastError(e, { fallback: 'episode.asset.saveFailed' })
+    } finally {
+      savingAssetDetail.value = false
+    }
+    return
+  }
+
+  // 分支 B：角色默认主造型 / 场景 / 道具
   const payload = {}
   let infoChanged = false
   if (detail.type === 'character') {
@@ -2005,6 +2138,13 @@ function videoErrorLabel(id, error) {
   if (task?.error_code === 'submission_unknown') return t('episode.recovery.unknownSubmission')
   return mapError(error)
 }
+function videoErrorDetail(error) {
+  const info = parseErrorDetail(error)
+  return info.detail && info.detail !== info.summary ? info.detail : ''
+}
+function videoErrorHint(error) {
+  return parseErrorDetail(error).hint || videoModerationHint(error)
+}
 async function copyVideoDiagnostics(id) {
   const task = latestVideoTask(id)
   if (task) await copyTaskDiagnostics(task.id)
@@ -2076,16 +2216,21 @@ const allVideoTaskRows = computed(() => sbs.value.map((sb, index) => {
 }))
 // 列表筛选：点击顶部统计徽章过滤（再点一次取消）
 const videoListFilter = ref('')
-const videoTaskRows = computed(() => videoListFilter.value
-  ? allVideoTaskRows.value.filter(task => task.state === videoListFilter.value)
-  : allVideoTaskRows.value)
+const videoTaskRows = computed(() => {
+  if (!videoListFilter.value) return allVideoTaskRows.value
+  if (videoListFilter.value === 'todo') {
+    return allVideoTaskRows.value.filter(task => task.state === 'idle' || task.state === 'failed')
+  }
+  return allVideoTaskRows.value.filter(task => task.state === videoListFilter.value)
+})
+const videoTaskTodoCount = computed(() => allVideoTaskRows.value.filter(task => task.state === 'idle' || task.state === 'failed').length)
 const videoTaskDoneCount = computed(() => allVideoTaskRows.value.filter(task => task.state === 'done').length)
 const videoTaskFailedCount = computed(() => allVideoTaskRows.value.filter(task => task.state === 'failed').length)
 function toggleVideoFilter(state) {
   videoListFilter.value = videoListFilter.value === state ? '' : state
 }
 
-// ===== 批量视频：选择模式 + 生成前确认（视频生成成本高，避免误触全量触发） =====
+// ===== 批量视频：常驻直接勾选 + 生成前确认（视频生成成本高，避免误触全量触发） =====
 const videoSelectMode = ref(false)
 const selectedVideoSbIds = ref([])
 const batchVideoConfirm = ref({ open: false, targets: [] })
@@ -2101,9 +2246,91 @@ function toggleVideoSelectMode() {
   if (!videoSelectMode.value) selectedVideoSbIds.value = []
 }
 function onVideoTaskRowClick(sb) {
-  if (videoSelectMode.value) toggleVideoSbSelect(sb.id)
-  else selectedSb.value = sb
+  isSequencePlaying.value = false
+  selectedSb.value = sb
 }
+
+// ===== NLE 时间轴监视器：Tab 切换 + 整集连续播放 =====
+const videoInspectorTab = ref('prompt')
+const isSequencePlaying = ref(false)
+const monitorVideoEl = ref(null)
+const timelineTrackEl = ref(null)
+
+const playableShots = computed(() =>
+  allVideoTaskRows.value.filter(row => hasVid(row.storyboard))
+)
+const boundRefChips = computed(() =>
+  refBindableAssets.value.filter(asset => asset.bound)
+)
+
+/** 去掉分镜描述开头重复的「【镜头1】」标记，避免每张分镜卡片都醒目显示“镜头1”喧宾夺主 */
+function cleanShotSnippet(raw) {
+  return String(raw || '')
+    .replace(/^\s*(?:【镜头\s*\d+】|\[镜头\s*\d+\]|镜头\s*\d+[:：]?)\s*/g, '')
+    .trim() || String(raw || '')
+}
+
+function scrollTimelineToShot(shotId) {
+  nextTick(() => {
+    const el = timelineTrackEl.value?.querySelector(`[data-shot-id="${shotId}"]`)
+    el?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
+  })
+}
+
+function selectAdjacentShot(delta) {
+  const rows = videoTaskRows.value
+  if (!rows.length) return
+  const curIdx = rows.findIndex(r => r.storyboard.id === selectedSb.value?.id)
+  const nextIdx = Math.min(rows.length - 1, Math.max(0, (curIdx < 0 ? 0 : curIdx) + delta))
+  isSequencePlaying.value = false
+  selectedSb.value = rows[nextIdx].storyboard
+  scrollTimelineToShot(rows[nextIdx].storyboard.id)
+}
+
+function playMonitorCurrent() {
+  nextTick(() => {
+    const video = monitorVideoEl.value
+    if (!video) return
+    video.currentTime = 0
+    void video.play().catch(() => {})
+  })
+}
+
+function toggleSequencePlay() {
+  if (isSequencePlaying.value) {
+    isSequencePlaying.value = false
+    monitorVideoEl.value?.pause()
+    return
+  }
+  const list = playableShots.value
+  if (!list.length) return
+  previewVideoUrl.value = ''
+  const currentPlayable = list.find(r => r.storyboard.id === selectedSb.value?.id)
+  const target = currentPlayable || list[0]
+  selectedSb.value = target.storyboard
+  isSequencePlaying.value = true
+  scrollTimelineToShot(target.storyboard.id)
+  playMonitorCurrent()
+}
+
+function onMonitorVideoEnded() {
+  if (!isSequencePlaying.value) return
+  const list = playableShots.value
+  const idx = list.findIndex(r => r.storyboard.id === selectedSb.value?.id)
+  if (idx >= 0 && idx < list.length - 1) {
+    const nextTarget = list[idx + 1]
+    previewVideoUrl.value = ''
+    selectedSb.value = nextTarget.storyboard
+    scrollTimelineToShot(nextTarget.storyboard.id)
+    playMonitorCurrent()
+  } else {
+    isSequencePlaying.value = false
+  }
+}
+
+watch(panel, () => {
+  isSequencePlaying.value = false
+})
 
 // 旁白角色识别：按内容语言的关键词匹配（提取产物中的旁白角色不参与画面生成）
 function isNarratorCharacter(char) {
@@ -2115,18 +2342,28 @@ const visualChars = computed(() => chars.value.filter(c => !isNarratorCharacter(
 const lockedVideoConfigId = computed(() => episode.value?.video_config_id || episode.value?.videoConfigId || null)
 // 集视频分辨率：顶栏直接修改（持久化 episodes.resolution，生成任务按此值锁定）。
 // 内部统一存 480p/720p/1080p 三档，界面按当前选中的视频模型显示厂商原生档位
-// （Seedance 480p/720p、MiniMax 768P/2K、Wan 3.0 480P/720P/1080P），适配器再映射为官方枚举
+// （Seedance 2.0 480p/720p、Seedance 2.5 480p/720p/1080p、MiniMax H3 768P/2K、MiniMax H3-Max 480P/768P、Wan 3.0 480P/720P/1080P）
 const RESOLUTION_TIERS = {
   volcengine: ['480p', '720p'],
+  'volcengine-25': ['480p', '720p', '1080p'],
   minimax: ['720p', '1080p'],
+  'minimax-max': ['480p', '720p'],
   aliyun: ['480p', '720p', '1080p'],
 }
 const RESOLUTION_DISPLAY = {
   volcengine: { '480p': '480p', '720p': '720p', '1080p': '720p' },
+  'volcengine-25': { '480p': '480p', '720p': '720p', '1080p': '1080p' },
   minimax: { '480p': '768P', '720p': '768P', '1080p': '2K' },
+  'minimax-max': { '480p': '480P', '720p': '768P', '1080p': '768P' },
   aliyun: { '480p': '480P', '720p': '720P', '1080p': '1080P' },
 }
-const resolutionProvider = computed(() => RESOLUTION_TIERS[selectedVideoConfig.value?.provider] ? selectedVideoConfig.value.provider : 'volcengine')
+const resolutionProvider = computed(() => {
+  const provider = selectedVideoConfig.value?.provider || 'volcengine'
+  const activeModel = (effectiveVideoModelLabel.value || '').toLowerCase()
+  if (provider === 'volcengine' && activeModel.startsWith('doubao-seedance-2-5')) return 'volcengine-25'
+  if (provider === 'minimax' && /^minimax-h3-(max|highspeed|lite)/i.test(activeModel)) return 'minimax-max'
+  return RESOLUTION_TIERS[provider] ? provider : 'volcengine'
+})
 const resolutionOptions = computed(() => RESOLUTION_TIERS[resolutionProvider.value].map(key => ({
   key,
   model: `${RESOLUTION_DISPLAY[resolutionProvider.value][key]} · ${t(`episode.resolution.${key === '480p' ? 'smooth' : key === '720p' ? 'hd' : 'uhd'}`)}`,
@@ -2172,7 +2409,14 @@ function collectModelOptions(cfgs) {
       const key = `${c.provider}/${m}`
       if (seen.has(key)) continue
       seen.add(key)
-      out.push({ key, model: m, provider: c.provider, configId: c.id, configName: c.name || c.provider })
+      out.push({
+        key,
+        model: m,
+        provider: c.provider,
+        configId: c.id,
+        configName: c.name || c.provider,
+        priceBadge: isFiremuxConfig(c) ? formatFiremuxUnitBadge(m) : '',
+      })
     }
   }
   return out
@@ -2221,6 +2465,48 @@ const episodeResolutionShort = computed(() =>
 const effectiveVideoDuration = computed(() => Number(selectedSb.value?.duration || 10))
 const batchVideoTotalDuration = computed(() =>
   batchVideoConfirm.value.targets.reduce((sum, sb) => sum + (Number(sb.duration) || 5), 0))
+const selectedVideoEstimate = computed(() =>
+  estimateFiremuxVideoCost(selectedVideoConfig.value, effectiveVideoModelLabel.value, {
+    duration: effectiveVideoDuration.value,
+    resolution: episodeResolution.value,
+    aspectRatio: dramaAspectRatio.value,
+  }))
+function estimateTargetsCost(targets) {
+  if (!targets?.length || !isFiremuxConfig(selectedVideoConfig.value)) return null
+  let totalUsd = 0
+  let totalCny = 0
+  let matched = 0
+  for (const sb of targets) {
+    const est = estimateFiremuxVideoCost(selectedVideoConfig.value, effectiveVideoModelLabel.value, {
+      duration: Number(sb.duration) || 5,
+      resolution: episodeResolution.value,
+      aspectRatio: dramaAspectRatio.value,
+    })
+    if (est) {
+      totalUsd += est.usd
+      totalCny += est.cny
+      matched++
+    }
+  }
+  if (!matched) return null
+  return {
+    usd: totalUsd,
+    cny: totalCny,
+    label: formatCostPair(totalUsd, totalCny),
+    breakdown: `${matched} 镜合计`,
+  }
+}
+const batchVideoEstimate = computed(() => estimateTargetsCost(batchVideoConfirm.value.targets || []))
+const batchDockTargets = computed(() => {
+  const pool = selectedVideoSbIds.value.length
+    ? sbs.value.filter(s => selectedVideoSbIds.value.includes(s.id))
+    : sbs.value.filter(s => !hasVid(s))
+  return pool.filter(s => !isPendingVideo(s.id))
+})
+const batchDockTotalDuration = computed(() =>
+  batchDockTargets.value.reduce((acc, sb) => acc + (Number(sb.duration) || 5), 0)
+)
+const batchDockEstimate = computed(() => estimateTargetsCost(batchDockTargets.value))
 
 function openBatchVideoConfirm(pool) {
   const targets = pool.filter(s => !isPendingVideo(s.id))
@@ -2228,8 +2514,8 @@ function openBatchVideoConfirm(pool) {
   batchVideoConfirm.value = { open: true, targets }
 }
 function batchVideos() {
-  // 选择模式且有勾选 → 仅所选（允许重出已完成镜头）；否则全部未完成（待生成+失败）
-  const useSelection = videoSelectMode.value && selectedVideoSbIds.value.length
+  // 有勾选 → 仅所选（允许重出已完成镜头）；否则全部未完成（待生成+失败）
+  const useSelection = selectedVideoSbIds.value.length > 0
   const pool = useSelection
     ? sbs.value.filter(s => selectedVideoSbIds.value.includes(s.id))
     : sbs.value.filter(s => !hasVid(s))
@@ -2254,7 +2540,8 @@ function confirmBatchVideos() {
     // 轮询 320s 仍未全部完成：清掉本批所有 pending（#136）
     pendingVideoIds.value = pendingVideoIds.value.filter(item => !ids.includes(item))
   })
-  if (videoSelectMode.value) toggleVideoSelectMode()
+  selectedVideoSbIds.value = []
+  if (videoSelectMode.value) videoSelectMode.value = false
 }
 
 // 配置变化后校验持久化的模型是否仍存在（配置被删/模型被移除时回退默认，避免把失效模型传给后端）
@@ -2282,6 +2569,7 @@ async function loadGenTasks() {
     const data = await taskAPI.listByEpisode(epId.value)
     genTasks.value = data?.tasks || []
     genMerges.value = data?.merges || []
+    firemuxCostSummary.value = data?.firemux_cost_summary || null
 
     // 生成中/失败状态只存在内存里,页面刷新后丢失;从 sys_task 记录按分镜恢复,
     // 否则已失败的镜头刷新后会退化成"待生成"
@@ -2340,6 +2628,10 @@ function genTaskTargetLabel(task) {
   }
   if (task.character_id) {
     const c = chars.value.find(x => x.id === task.character_id)
+    if (task.styling_id && c?.stylings?.length) {
+      const st = c.stylings.find(s => Number(s.id) === Number(task.styling_id))
+      if (st) return `${t('common.role')} · ${c.name}（${st.name}）`
+    }
     return `${t('common.role')} · ${c?.name || task.character_id}`
   }
   if (task.scene_id) {
@@ -2363,11 +2655,14 @@ const genTaskRows = computed(() => {
     provider: t.provider || '',
     model: t.model || '',
     status: t.status || 'processing',
+    stage: t.stage || '',
+    errorCode: t.error_code || '',
     errorMsg: t.error_msg || '',
     storyboardId: t.storyboard_id,
     recoverable: t.type === 'video' && t.error_code !== 'generation_failed' && !!(t.task_id || t.result_url),
     previewUrl: t.local_path || t.result_url || '',
     prompt: t.prompt || '',
+    cost: t.cost || null,
     createdAt: t.created_at || '',
     completedAt: t.completed_at || '',
   }))
@@ -2476,23 +2771,22 @@ const sidebarSections = computed(() => ([
     id: 'script',
     label: t('episode.stage.script'),
     items: [
-      { key: 'script:raw', label: t('episode.script.raw'), desc: '', icon: FileText },
-      { key: 'script:rewrite', label: t('episode.script.rewrite'), desc: '', icon: FileText },
+      { key: 'script:main', label: t('episode.stage.script'), desc: t('episode.stage.scriptDesc'), badge: scriptContent.value ? '✓' : '', icon: FileText },
     ],
   },
   {
     id: 'production',
     label: t('episode.stage.production'),
     items: [
-      { key: 'prod:assets', label: t('episode.prod.assets'), desc: '', icon: Users },
-      { key: 'prod:videos', label: t('episode.prod.videos'), desc: '', icon: Clapperboard },
+      { key: 'prod:assets', label: t('episode.prod.assets'), desc: t('episode.stage.assetsDesc'), badge: assetTotalCount.value ? `${assetReadyCount.value}/${assetTotalCount.value}` : '', icon: Users },
+      { key: 'prod:videos', label: t('episode.prod.videos'), desc: t('episode.stage.videosDesc'), badge: sbs.value.length ? `${shotVidCount.value}/${sbs.value.length}` : '', icon: Clapperboard },
     ],
   },
   {
     id: 'export',
     label: t('episode.stage.export'),
     items: [
-      { key: 'export:merge', label: t('episode.stage.mergeExport'), desc: '', icon: Download },
+      { key: 'export:merge', label: t('episode.stage.mergeExport'), desc: t('episode.stage.exportDesc'), badge: exportDone.value ? '✓' : '', icon: Download },
     ],
   },
 ]))
@@ -2553,10 +2847,7 @@ function goMainStage(stageId) {
 }
 
 const activeSubStepKey = computed(() => {
-  if (panel.value === 'script') {
-    if (scriptStep.value === 0) return 'script:raw'
-    return 'script:rewrite'
-  }
+  if (panel.value === 'script') return 'script:main'
   if (panel.value === 'production') return `prod:${prodTab.value}`
   return 'export:merge'
 })
@@ -2576,11 +2867,6 @@ const currentMainIdx = computed(() => {
 function goSubStep(key) {
   if (key.startsWith('script:')) {
     panel.value = 'script'
-    const stepMap = {
-      'script:raw': 0,
-      'script:rewrite': 1,
-    }
-    scriptStep.value = stepMap[key] ?? 0
     return
   }
   if (key.startsWith('prod:')) {
@@ -2703,6 +2989,10 @@ async function refresh() {
     if (ep) {
       episode.value = ep
       try { chars.value = await episodeAPI.characters(ep.id) } catch { chars.value = [] }
+      if (assetDetail.value.open && assetDetail.value.type === 'character' && assetDetail.value.item?.id) {
+        const freshChar = chars.value.find(c => c.id === assetDetail.value.item.id)
+        if (freshChar) Object.assign(assetDetail.value.item, freshChar)
+      }
       try { scenes.value = await episodeAPI.scenes(ep.id) } catch { scenes.value = [] }
       try { propItems.value = await episodeAPI.props(ep.id) } catch { propItems.value = [] }
       sbs.value = await episodeAPI.storyboards(ep.id)
@@ -2830,8 +3120,8 @@ function selectMissingVideos() {
 async function batchVideoPrompts() {
   if (videoPromptBatch.value.running || !epId.value) return
   if (!sbs.value.length) { toast.warning(t('episode.sb.breakFirst')); return }
-  // 选择模式下有勾选 → 仅补齐所选；否则全量补齐缺失
-  const ids = (videoSelectMode.value && selectedVideoSbIds.value.length) ? [...selectedVideoSbIds.value] : undefined
+  // 有勾选 → 仅补齐所选；否则全量补齐缺失
+  const ids = selectedVideoSbIds.value.length ? [...selectedVideoSbIds.value] : undefined
   try {
     const res = await episodeAPI.generateVideoPrompts(epId.value, chatModelOverride(), chatConfigId(), ids)
     if (!res?.total) {
@@ -2876,7 +3166,12 @@ function pollVideoPromptBatch(attempts = 240) {
 }
 function doBreakdown() {
   const charList = chars.value.length
-    ? chars.value.map(c => `${c.name}(ID:${c.id})`).join('、')
+    ? chars.value.map(c => {
+      const stList = Array.isArray(c.stylings) && c.stylings.length
+        ? ` [可选造型卡: ${c.stylings.map(s => `${s.name}(styling_id:${s.id})`).join('/')}]`
+        : ''
+      return `${c.name}(ID:${c.id})${stList}`
+    }).join('、')
     : '（当前集还没有角色）'
   const sceneList = scenes.value.length
     ? scenes.value.map(s => `${s.location} · ${s.time || '未设时间'}(ID:${s.id})`).join('、')
@@ -2895,7 +3190,7 @@ function doBreakdown() {
 - 每个镜头必须根据剧本内容，从上述当前集已有角色中选出出场的角色绑定 character_ids（ID 必须来自上述列表；有角色出场就必须绑定，不要遗漏）
 - 每个镜头尽量匹配上述已有场景填写 scene_id（ID 必须来自上述列表），不要凭空创造新场景
 - 每个镜头出现关键道具（被使用、交接、特写或在画面中明显可见）时，从上述当前集已有道具中绑定 prop_ids（ID 必须来自上述列表）；没有道具出现可传空数组
-- 只有纯环境空镜头才可以不绑定角色`, dramaId, epId.value, onBreakdownDone, chatModelOverride(), chatConfigId())
+- 只有纯环境空镜头才可以不绑定角色`, dramaId, epId.value, onBreakdownDone, chatModelOverride(), chatConfigId(), () => { void refresh() })
 }
 
 /** 拆分完成后刷新并自动补齐缺失的视频提示词（兜住 Agent 漏写/截断） */
@@ -2981,24 +3276,89 @@ async function genCharImg(id) {
     toastError(e)
   }
 }
+async function genCharStylingImg(charId, stylingId) {
+  try {
+    // 若用户在弹窗中修改了造型卡妆造但尚未点击保存，先自动落库以免生成空妆造
+    if (assetDetail.value.open && assetDetail.value.type === 'character' && activeStylingId.value === stylingId) {
+      const card = getActiveDetailStylingCard()
+      const hasDraftChanges = card && (
+        assetDetailDraft.value.styling !== (card.styling || '') ||
+        String(assetDetailDraft.value.stylingName || '').trim() !== (card.name || '') ||
+        assetPromptDirty.value
+      )
+      if (hasDraftChanges) await saveAssetDetail()
+    }
+    if (!isPendingStylingImage(stylingId)) pendingStylingImageIds.value.push(stylingId)
+    const char = chars.value.find(c => c.id === charId)
+    const card = (char?.stylings || []).find(s => Number(s.id) === Number(stylingId))
+    if (card && !(card.final_prompt || card.finalPrompt)) {
+      toast.info(t('episode.asset.generatingPrompt'))
+      try {
+        const fp = await ensureAssetPrompt('styling', stylingId, false, charId)
+        if (fp && assetDetail.value.open && activeStylingId.value === stylingId) {
+          assetPromptDraft.value = fp
+          assetPromptDirty.value = false
+        }
+      } catch {}
+    }
+    await characterAPI.generateStylingImage(
+      charId,
+      stylingId,
+      epId.value,
+      bareModelName(imageModel.value) || undefined,
+      ownerConfigId(imageModelOptions.value, imageModel.value),
+      chatModelOverride(),
+      chatConfigId(),
+    )
+    toast.success(t('episode.image.generatingChar'))
+    await refresh()
+    const clearStylingPending = () => {
+      pendingStylingImageIds.value = pendingStylingImageIds.value.filter(item => item !== stylingId)
+    }
+    watchAsyncResult(() => {
+      const freshChar = chars.value.find(c => c.id === charId)
+      const freshCard = (freshChar?.stylings || []).find(s => Number(s.id) === Number(stylingId))
+      const done = !!(freshCard?.image_url || freshCard?.imageUrl)
+      if (done) clearStylingPending()
+      return done
+    }, 28, 2500, clearStylingPending)
+  } catch (e) {
+    pendingStylingImageIds.value = pendingStylingImageIds.value.filter(item => item !== stylingId)
+    toastError(e)
+  }
+}
+
 function batchCharImages() {
-  const ids = visualChars.value.filter(c => !(c.image_url || c.imageUrl)).map(c => c.id)
+  const ids = visualChars.value
+    .filter(c => !(c.image_url || c.imageUrl) || (c.stylings || []).some(st => !(st.image_url || st.imageUrl)))
+    .map(c => c.id)
   if (!ids.length) { toast.info(t('episode.image.allCharsDone')); return }
-  pendingCharImageIds.value = [...new Set([...pendingCharImageIds.value, ...ids])]
-  characterAPI.batchImages(ids, epId.value, bareModelName(imageModel.value) || undefined, ownerConfigId(imageModelOptions.value, imageModel.value), chatModelOverride(), chatConfigId()).then(async () => {
+  const primaryMissingIds = visualChars.value.filter(c => !(c.image_url || c.imageUrl)).map(c => c.id)
+  const stylingMissingIds = visualChars.value.flatMap(c => (c.stylings || []).filter(st => !(st.image_url || st.imageUrl)).map(st => st.id))
+  pendingCharImageIds.value = [...new Set([...pendingCharImageIds.value, ...primaryMissingIds])]
+  pendingStylingImageIds.value = [...new Set([...pendingStylingImageIds.value, ...stylingMissingIds])]
+  characterAPI.batchImages(ids, epId.value, bareModelName(imageModel.value) || undefined, ownerConfigId(imageModelOptions.value, imageModel.value), chatModelOverride(), chatConfigId(), true).then(async () => {
     toast.success(t('episode.image.batchGeneratingChar'))
     await refresh()
     watchAsyncResult(() => ids.every(id => {
       const char = chars.value.find(c => c.id === id)
-      const done = !!(char?.image_url || char?.imageUrl)
-      if (done) pendingCharImageIds.value = pendingCharImageIds.value.filter(item => item !== id)
+      const primaryDone = !!(char?.image_url || char?.imageUrl)
+      const stylingsDone = (char?.stylings || []).every(st => {
+        const stDone = !!(st.image_url || st.imageUrl)
+        if (stDone) pendingStylingImageIds.value = pendingStylingImageIds.value.filter(item => item !== st.id)
+        return stDone
+      })
+      const done = primaryDone && stylingsDone
+      if (primaryDone) pendingCharImageIds.value = pendingCharImageIds.value.filter(item => item !== id)
       return done
     }), 36, 2500, () => {
       // 轮询 90s 仍未全部完成：清掉本批所有 pending（#136）
       pendingCharImageIds.value = pendingCharImageIds.value.filter(item => !ids.includes(item))
+      pendingStylingImageIds.value = pendingStylingImageIds.value.filter(item => !stylingMissingIds.includes(item))
     })
   }).catch(e => {
     pendingCharImageIds.value = pendingCharImageIds.value.filter(item => !ids.includes(item))
+    pendingStylingImageIds.value = pendingStylingImageIds.value.filter(item => !stylingMissingIds.includes(item))
     toastError(e)
   })
 }
@@ -3107,7 +3467,23 @@ const playerVideoUrl = computed(() => {
   return videoSourceUrl(pendingResult || getVideoUrl(selectedSb.value))
 })
 const playerIsRemote = computed(() => /^https?:\/\//i.test(playerVideoUrl.value))
-watch(playerVideoUrl, () => { playerLoadFailed.value = false })
+const loadedMonitorRatio = ref(null)
+const monitorAspectRatio = computed(() => {
+  if (loadedMonitorRatio.value) return loadedMonitorRatio.value
+  const [width, height] = String(dramaAspectRatio.value).split(/[:/]/).map(Number)
+  const projectRatio = width / height
+  return Number.isFinite(projectRatio) && projectRatio > 0 ? projectRatio : 16 / 9
+})
+watch(playerVideoUrl, () => {
+  playerLoadFailed.value = false
+  loadedMonitorRatio.value = null
+})
+
+function updateMonitorAspectRatio(event) {
+  const video = event.currentTarget
+  if (video !== monitorVideoEl.value || !video.videoWidth || !video.videoHeight) return
+  loadedMonitorRatio.value = video.videoWidth / video.videoHeight
+}
 
 // 注意:/tasks 返回原始行(camelCase),/episodes/:id/generation-tasks 返回 snake_case,两种命名都兼容
 function taskVideoPath(t) { return t?.local_path || t?.localPath || t?.result_url || t?.resultUrl || '' }
@@ -3125,7 +3501,7 @@ async function loadSbVideoHistory() {
   } catch { sbVideoHistory.value = [] }
 }
 
-watch(() => [selectedSb.value?.id, getVideoUrl(selectedSb.value)], () => { loadSbVideoHistory() })
+watch(() => [selectedSb.value?.id, getVideoUrl(selectedSb.value)], () => { loadSbVideoHistory() }, { immediate: true })
 
 function previewHistoryVideo(t) {
   previewVideoUrl.value = isCurrentVideo(t) ? '' : taskVideoPath(t)
@@ -3138,6 +3514,19 @@ async function setAsMainVideo() {
     await storyboardAPI.update(sb.id, { video_url: previewVideoUrl.value })
     sb.video_url = previewVideoUrl.value
     sb.videoUrl = previewVideoUrl.value
+    toast.success(t('episode.vid.setMainDone'))
+  } catch (e) { toastError(e, { fallback: 'episode.vid.setMainFailed' }) }
+}
+
+async function setHistoryTakeAsMain(task) {
+  const sb = selectedSb.value
+  const target = taskVideoPath(task)
+  if (!sb || !target || /^https?:\/\//i.test(target)) return
+  try {
+    await storyboardAPI.update(sb.id, { video_url: target })
+    sb.video_url = target
+    sb.videoUrl = target
+    previewVideoUrl.value = ''
     toast.success(t('episode.vid.setMainDone'))
   } catch (e) { toastError(e, { fallback: 'episode.vid.setMainFailed' }) }
 }
@@ -3159,6 +3548,50 @@ function formatHistoryTime(iso) {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
+function getStoryboardCharacterStylingId(sb, charId) {
+  const map = sb?.character_stylings || sb?.characterStylings || {}
+  const val = map[String(charId)] ?? map[charId] ?? null
+  return val != null && Number(val) > 0 ? Number(val) : null
+}
+
+function resolveCharacterForStoryboard(sb, char) {
+  const sid = getStoryboardCharacterStylingId(sb, char?.id)
+  const card = sid ? (char?.stylings || []).find(s => Number(s.id) === sid) : null
+  const imageUrl = card
+    ? (card.image_url || card.imageUrl || '')
+    : (char?.image_url || char?.imageUrl || '')
+  return {
+    card,
+    stylingId: card ? card.id : null,
+    stylingName: card ? card.name : null,
+    imageUrl,
+  }
+}
+
+function changeShotCharacterStyling(sb, charId, rawStylingId) {
+  if (!sb) return
+  const sid = rawStylingId ? Number(rawStylingId) : null
+  const currentIds = getStoryboardCharacterIds(sb)
+  const nextIds = currentIds.includes(charId) ? currentIds : [...currentIds, charId]
+  const nextStylings = { ...(sb.character_stylings || sb.characterStylings || {}) }
+  if (sid && Number.isInteger(sid) && sid > 0) nextStylings[String(charId)] = sid
+  else delete nextStylings[String(charId)]
+
+  sb.character_ids = nextIds
+  sb.characterIds = nextIds
+  sb.character_stylings = nextStylings
+  sb.characterStylings = nextStylings
+  storyboardAPI.update(sb.id, { character_ids: nextIds, character_stylings: nextStylings }).catch(e => toastError(e))
+}
+
+function gotoGenerateRefAsset(asset) {
+  prodTab.value = 'assets'
+  if (asset?.kind === 'character') {
+    const ch = chars.value.find(c => c.id === asset.id)
+    if (ch) openAssetDetail('character', ch, asset.selectedStylingId ?? null)
+  }
+}
+
 function getShotReferenceImages(sb) {
   const refs = []
   const pushRef = (value) => {
@@ -3168,7 +3601,7 @@ function getShotReferenceImages(sb) {
   const scene = getStoryboardScene(sb)
   pushRef(scene?.image_url || scene?.imageUrl)
   for (const char of getStoryboardCharacters(sb)) {
-    pushRef(char?.image_url || char?.imageUrl)
+    pushRef(resolveCharacterForStoryboard(sb, char).imageUrl)
   }
   for (const prop of getStoryboardProps(sb)) {
     pushRef(prop?.image_url || prop?.imageUrl)
@@ -3176,22 +3609,28 @@ function getShotReferenceImages(sb) {
   return refs
 }
 
-// 右侧参考素材面板：本集全部可绑定素材（场景单选、角色/道具多选），bound 标记是否已绑定
+// 本集全部可绑定素材（场景单选、角色/道具多选），bound 标记是否已绑定
 // kind 为英文 code（逻辑值）；typeLabel 为显示名（渲染时求值）
 function shotBindableAssets(sb) {
   const out = []
   for (const char of visualChars.value) {
-    const imageUrl = char.image_url || char.imageUrl || ''
+    const resolved = resolveCharacterForStoryboard(sb, char)
+    const baseName = char.name || t('episode.asset.unnamedChar')
     out.push({
       key: `character-${char.id}`,
       id: char.id,
       kind: 'character',
       typeLabel: t('common.role'),
-      name: char.name || t('episode.asset.unnamedChar'),
-      meta: char.role || t('episode.asset.charPortrait'),
-      imageUrl,
-      ready: !!imageUrl,
+      short: t('episode.ref.shortChar'),
+      name: resolved.stylingName ? `${baseName} · ${resolved.stylingName}` : baseName,
+      displayName: baseName,
+      mentionValue: char.name || '',
+      meta: resolved.stylingName || char.role || t('episode.asset.charPortrait'),
+      imageUrl: resolved.imageUrl,
+      ready: !!resolved.imageUrl,
       bound: getStoryboardCharacterIds(sb).includes(char.id),
+      stylings: char.stylings || [],
+      selectedStylingId: resolved.stylingId,
     })
   }
   for (const scene of scenes.value) {
@@ -3201,7 +3640,10 @@ function shotBindableAssets(sb) {
       id: scene.id,
       kind: 'scene',
       typeLabel: t('common.scene'),
+      short: t('episode.ref.shortScene'),
       name: `${scene.location} · ${scene.time || t('episode.asset.noTime')}`,
+      displayName: scene.location || t('common.scene'),
+      mentionValue: scene.location || '',
       meta: scene.time || t('episode.asset.sceneImage'),
       imageUrl,
       ready: !!imageUrl,
@@ -3210,12 +3652,16 @@ function shotBindableAssets(sb) {
   }
   for (const prop of propItems.value) {
     const imageUrl = prop.image_url || prop.imageUrl || ''
+    const propName = prop.name || t('episode.asset.unnamedProp')
     out.push({
       key: `prop-${prop.id}`,
       id: prop.id,
       kind: 'prop',
       typeLabel: t('common.prop'),
-      name: prop.name || t('episode.asset.unnamedProp'),
+      short: t('episode.ref.shortProp'),
+      name: propName,
+      displayName: propName,
+      mentionValue: prop.name || '',
       meta: prop.type || t('episode.asset.propSingleImage'),
       imageUrl,
       ready: !!imageUrl,
@@ -3226,21 +3672,296 @@ function shotBindableAssets(sb) {
   return out
 }
 
-// 右侧参考素材面板渲染用：当前分镜可绑定的全部素材
+/** 左侧分镜行迷你头像：按 场景 → 角色 → 道具 顺序展示已绑定素材 */
+function shotBoundAvatars(sb) {
+  if (!sb) return []
+  const list = []
+  const scene = getStoryboardScene(sb)
+  if (scene) {
+    list.push({
+      key: `sc-${scene.id}`,
+      kind: 'scene',
+      name: scene.location || t('common.scene'),
+      short: t('episode.ref.shortScene'),
+      imageUrl: scene.image_url || scene.imageUrl || '',
+    })
+  }
+  for (const ch of getStoryboardCharacters(sb)) {
+    const resolved = resolveCharacterForStoryboard(sb, ch)
+    list.push({
+      key: `ch-${ch.id}`,
+      kind: 'character',
+      name: ch.name || t('common.role'),
+      short: t('episode.ref.shortChar'),
+      imageUrl: resolved.imageUrl || '',
+    })
+  }
+  for (const pr of getStoryboardProps(sb)) {
+    list.push({
+      key: `pr-${pr.id}`,
+      kind: 'prop',
+      name: pr.name || t('common.prop'),
+      short: t('episode.ref.shortProp'),
+      imageUrl: pr.image_url || pr.imageUrl || '',
+    })
+  }
+  return list
+}
+
+const promptTextareaRef = ref(null)
+const refPickerOpen = ref(false)
+const isPromptDragOver = ref(false)
+
+function openRefPickerModal() {
+  refPickerOpen.value = true
+}
+
+function openBatchBindFromPicker() {
+  refPickerOpen.value = false
+  openBatchBindModal()
+}
+
+function onRefCardDragStart(e, slot) {
+  const token = String(slot?.mentionValue || slot?.displayName || '').trim()
+  if (!token || !e?.dataTransfer) return
+  e.dataTransfer.effectAllowed = 'copy'
+  e.dataTransfer.setData('application/x-huobao-mention', `@${token}`)
+  e.dataTransfer.setData('text/plain', `@${token}`)
+}
+
+function onPromptDragOver(e) {
+  if (e?.dataTransfer?.types?.includes('application/x-huobao-mention')) {
+    isPromptDragOver.value = true
+  }
+}
+
+function onPromptDragLeave(e) {
+  if (!e?.currentTarget?.contains(e.relatedTarget)) {
+    isPromptDragOver.value = false
+  }
+}
+
+function onPromptDrop(e) {
+  isPromptDragOver.value = false
+  const mention = e?.dataTransfer?.getData('application/x-huobao-mention')
+  if (!mention) return
+  promptTextareaRef.value?.insertToken(mention)
+}
+
+async function clearShotBindings() {
+  const sb = selectedSb.value
+  if (!sb) return
+  const payload = { scene_id: null, character_ids: [], prop_ids: [], character_stylings: {} }
+  sb.scene_id = null
+  sb.sceneId = null
+  sb.character_ids = []
+  sb.characterIds = []
+  sb.prop_ids = []
+  sb.propIds = []
+  sb.character_stylings = {}
+  sb.characterStylings = {}
+  try {
+    await storyboardAPI.update(sb.id, payload)
+    toast.success(locale.value.startsWith('zh') ? '已清空本镜参考素材' : 'Cleared shot references')
+  } catch (e) {
+    toastError(e)
+  }
+}
+
 const refBindableAssets = computed(() => {
   const sb = selectedSb.value
   return sb ? shotBindableAssets(sb) : []
 })
 
-// 右栏「绑定参考图」：当前分镜已绑定素材（生成时作为参考图提交），按分组顺序平铺展示
-const boundRefAssets = computed(() => refBindableAssets.value.filter(a => a.bound))
+/** 本镜已生效参考槽位（按生成时实际传入顺序：场景 → 角色 → 道具，并附带 @图片N 序号） */
+const boundRefSlots = computed(() => {
+  const bound = refBindableAssets.value.filter(a => a.bound)
+  const ordered = [
+    ...bound.filter(a => a.kind === 'scene'),
+    ...bound.filter(a => a.kind === 'character'),
+    ...bound.filter(a => a.kind === 'prop'),
+  ]
+  const seenUrls = new Set()
+  let idx = 0
+  return ordered.map(a => {
+    let refOrder = null
+    if (a.ready && a.imageUrl && !seenUrls.has(a.imageUrl) && idx < refImageLimit.value) {
+      seenUrls.add(a.imageUrl)
+      idx += 1
+      refOrder = idx
+    }
+    return { ...a, refOrder }
+  })
+})
 
-// 参考面板分组顺序（kind code 驱动，label 渲染时求值）
-const REF_KINDS = computed(() => ([
-  { kind: 'character', label: t('common.role') },
-  { kind: 'scene', label: t('common.scene') },
-  { kind: 'prop', label: t('common.prop') },
-]))
+/** 检测视频提示词或分镜描述里提到了但尚未绑定的资产（双向联动） */
+const unboundMentionedAssets = computed(() => {
+  const sb = selectedSb.value
+  if (!sb) return []
+  const hay = `${sb.video_prompt || sb.videoPrompt || ''}\n${sb.description || ''}`
+  if (!hay.trim()) return []
+  return refBindableAssets.value.filter(asset => {
+    if (asset.bound) return false
+    const token = String(asset.mentionValue || '').trim()
+    if (!token) return false
+    if (hay.includes(`@${token}`)) return true
+    return token.length >= 2 && hay.includes(token)
+  })
+})
+
+/** 幂等绑定（仅追加/设定，不解绑）— 用于 @ 自动绑定与一键同步 */
+function bindAssetOnShot(sb, asset) {
+  if (!sb || !asset) return false
+  if (asset.kind === 'scene') {
+    const current = sb?.scene_id || sb?.sceneId
+    if (current === asset.id) return false
+    updateField(sb, 'scene_id', asset.id)
+    return true
+  }
+  if (asset.kind === 'character') {
+    const ids = getStoryboardCharacterIds(sb)
+    if (ids.includes(asset.id)) return false
+    updateField(sb, 'character_ids', [...ids, asset.id])
+    return true
+  }
+  const propIds = getStoryboardPropIds(sb)
+  if (propIds.includes(asset.id)) return false
+  updateField(sb, 'prop_ids', [...propIds, asset.id])
+  return true
+}
+
+function syncAllMentionedAssets() {
+  const sb = selectedSb.value
+  const list = unboundMentionedAssets.value
+  if (!sb || !list.length) return
+  let nextSceneId = sb.scene_id || sb.sceneId || null
+  const nextCharIds = [...getStoryboardCharacterIds(sb)]
+  const nextPropIds = [...getStoryboardPropIds(sb)]
+  let changed = 0
+  for (const a of list) {
+    if (a.kind === 'scene' && !nextSceneId) { nextSceneId = a.id; changed++ }
+    else if (a.kind === 'character' && !nextCharIds.includes(a.id)) { nextCharIds.push(a.id); changed++ }
+    else if (a.kind === 'prop' && !nextPropIds.includes(a.id)) { nextPropIds.push(a.id); changed++ }
+  }
+  if (!changed) return
+  if (nextSceneId !== (sb.scene_id || sb.sceneId || null)) updateField(sb, 'scene_id', nextSceneId)
+  if (nextCharIds.length !== getStoryboardCharacterIds(sb).length) updateField(sb, 'character_ids', nextCharIds)
+  if (nextPropIds.length !== getStoryboardPropIds(sb).length) updateField(sb, 'prop_ids', nextPropIds)
+  toast.success(locale.value.startsWith('zh') ? `已自动补绑 ${changed} 个提及素材` : `Bound ${changed} mentioned asset(s)`)
+}
+
+function insertAssetMention(asset) {
+  const token = String(asset?.mentionValue || asset?.displayName || '').trim()
+  if (!token) return
+  promptTextareaRef.value?.insertToken(`@${token}`)
+}
+
+function onPromptMentionPick(opt) {
+  const sb = selectedSb.value
+  if (!sb || !opt?.unbound || !opt?.assetId || !opt?.assetKind) return
+  const didBind = bindAssetOnShot(sb, { kind: opt.assetKind, id: opt.assetId })
+  if (didBind) {
+    toast.success(locale.value.startsWith('zh')
+      ? `已自动绑定「${opt.value}」到当前分镜`
+      : `Auto-bound "${opt.value}" to this shot`)
+  }
+}
+
+// ===== 批量绑定参考素材弹窗（勾选多镜后统一替换场景 / 追加或移除角色与道具） =====
+const batchBind = ref({
+  open: false,
+  saving: false,
+  sceneMode: 'keep', // 'keep' | 'clear' | 'set'
+  sceneId: null,
+  charOps: {}, // { [charId]: 'add' | 'remove' }
+  propOps: {}, // { [propId]: 'add' | 'remove' }
+})
+const batchBindTargetSbs = computed(() => {
+  if (selectedVideoSbIds.value.length) {
+    return sbs.value.filter(sb => selectedVideoSbIds.value.includes(sb.id))
+  }
+  return sbs.value
+})
+const batchBindSummaryLabel = computed(() => {
+  const targets = batchBindTargetSbs.value
+  if (!targets.length) return ''
+  const nums = targets.map(sb => {
+    const idx = sbs.value.findIndex(item => item.id === sb.id)
+    return `#${String(idx + 1).padStart(2, '0')}`
+  })
+  return nums.length <= 5 ? nums.join('、') : `${nums.slice(0, 4).join('、')} 等`
+})
+const hasBatchBindChanges = computed(() =>
+  batchBind.value.sceneMode !== 'keep'
+  || Object.keys(batchBind.value.charOps).length > 0
+  || Object.keys(batchBind.value.propOps).length > 0
+)
+function openBatchBindModal() {
+  batchBind.value = {
+    open: true,
+    saving: false,
+    sceneMode: 'keep',
+    sceneId: null,
+    charOps: {},
+    propOps: {},
+  }
+}
+function cycleBatchBindOp(bucket, id) {
+  const map = { ...batchBind.value[bucket] }
+  const cur = map[id]
+  if (!cur) map[id] = 'add'
+  else if (cur === 'add') map[id] = 'remove'
+  else delete map[id]
+  batchBind.value[bucket] = map
+}
+async function applyBatchBind() {
+  const targets = batchBindTargetSbs.value
+  if (!targets.length || !hasBatchBindChanges.value) return
+  batchBind.value.saving = true
+  try {
+    const { sceneMode, sceneId, charOps, propOps } = batchBind.value
+    const charAdd = Object.entries(charOps).filter(([, v]) => v === 'add').map(([k]) => Number(k))
+    const charRem = new Set(Object.entries(charOps).filter(([, v]) => v === 'remove').map(([k]) => Number(k)))
+    const propAdd = Object.entries(propOps).filter(([, v]) => v === 'add').map(([k]) => Number(k))
+    const propRem = new Set(Object.entries(propOps).filter(([, v]) => v === 'remove').map(([k]) => Number(k)))
+
+    await Promise.all(targets.map(sb => {
+      const payload = {}
+      if (sceneMode === 'clear') {
+        payload.scene_id = null
+        sb.scene_id = null
+        sb.sceneId = null
+      } else if (sceneMode === 'set' && sceneId != null) {
+        payload.scene_id = sceneId
+        sb.scene_id = sceneId
+        sb.sceneId = sceneId
+      }
+      if (charAdd.length || charRem.size) {
+        const cur = getStoryboardCharacterIds(sb).filter(id => !charRem.has(Number(id)))
+        const next = [...new Set([...cur, ...charAdd])]
+        payload.character_ids = next
+        sb.character_ids = next
+        sb.characterIds = next
+      }
+      if (propAdd.length || propRem.size) {
+        const cur = getStoryboardPropIds(sb).filter(id => !propRem.has(Number(id)))
+        const next = [...new Set([...cur, ...propAdd])]
+        payload.prop_ids = next
+        sb.prop_ids = next
+        sb.propIds = next
+      }
+      return Object.keys(payload).length ? storyboardAPI.update(sb.id, payload) : Promise.resolve()
+    }))
+    batchBind.value.open = false
+    toast.success(locale.value.startsWith('zh')
+      ? `已更新 ${targets.length} 个分镜的参考素材绑定`
+      : `Updated bindings on ${targets.length} shot(s)`)
+  } catch (e) {
+    toastError(e)
+  } finally {
+    batchBind.value.saving = false
+  }
+}
 
 // 右侧面板切换绑定：场景单选（切换/解绑），角色/道具多选（kind code 判断，不依赖显示文案）
 function toggleShotBind(sb, asset) {
@@ -3256,43 +3977,77 @@ function toggleShotBind(sb, asset) {
   toggleStoryboardProp(sb, asset.id)
 }
 
-// 视频提示词 @ 引用候选：仅当前分镜已绑定的角色与道具（按名字引用）、场景（按地点引用），展示顺序：角色 → 场景 → 道具
-// kind 为逻辑值（MentionTextarea 按 kind 着色/选图标），group 为显示文案
+// 视频提示词 @ 引用候选：已绑定优先，未绑定资产也可直接 @ 补全并自动绑定到本分镜
 const mentionOptions = computed(() => {
   const sb = selectedSb.value
   if (!sb) return []
-  const scene = getStoryboardScene(sb)
-  return [
-    ...getStoryboardCharacters(sb).map(c => ({
-      label: c.name,
-      value: c.name,
-      kind: 'character',
-      group: t('common.role'),
-      image: thumbOf(assetImageSrc(c)),
-    })),
-    ...getStoryboardCharacters(sb).filter(c => c.voice_audio_url || c.voiceAudioUrl).map(c => ({
+  const boundCharIds = new Set(getStoryboardCharacterIds(sb))
+  const boundPropIds = new Set(getStoryboardPropIds(sb))
+  const boundSceneId = sb?.scene_id || sb?.sceneId || null
+  const unboundLabel = locale.value.startsWith('zh') ? '选中即绑' : 'Auto-bind'
+
+  const charOpts = [...visualChars.value]
+    .sort((a, b) => Number(boundCharIds.has(b.id)) - Number(boundCharIds.has(a.id)))
+    .map(c => {
+      const resolved = resolveCharacterForStoryboard(sb, c)
+      const isBound = boundCharIds.has(c.id)
+      return {
+        label: resolved.stylingName ? `${c.name} · ${resolved.stylingName}` : c.name,
+        value: c.name,
+        kind: 'character',
+        assetKind: 'character',
+        assetId: c.id,
+        unbound: !isBound,
+        unboundLabel,
+        group: t('common.role'),
+        image: thumbOf(assetImageSrc({ imageUrl: resolved.imageUrl })),
+      }
+    })
+
+  const voiceOpts = visualChars.value
+    .filter(c => c.voice_audio_url || c.voiceAudioUrl)
+    .map(c => ({
       label: c.name,
       value: c.name,
       aliases: [`${c.name}音色`],
       trigger: '#',
       kind: 'voice',
+      assetKind: 'character',
+      assetId: c.id,
+      unbound: !boundCharIds.has(c.id),
+      unboundLabel,
       group: t('characterVoice.title'),
-    })),
-    ...(scene ? [{
+    }))
+
+  const sceneOpts = [...scenes.value]
+    .sort((a, b) => Number(b.id === boundSceneId) - Number(a.id === boundSceneId))
+    .map(scene => ({
       label: `${scene.location} · ${scene.time || t('episode.asset.noTime')}`,
       value: scene.location,
       kind: 'scene',
+      assetKind: 'scene',
+      assetId: scene.id,
+      unbound: scene.id !== boundSceneId,
+      unboundLabel,
       group: t('common.scene'),
       image: thumbOf(assetImageSrc(scene)),
-    }] : []),
-    ...getStoryboardProps(sb).map(p => ({
+    }))
+
+  const propOpts = [...propItems.value]
+    .sort((a, b) => Number(boundPropIds.has(b.id)) - Number(boundPropIds.has(a.id)))
+    .map(p => ({
       label: p.name,
       value: p.name,
       kind: 'prop',
+      assetKind: 'prop',
+      assetId: p.id,
+      unbound: !boundPropIds.has(p.id),
+      unboundLabel,
       group: t('common.prop'),
       image: thumbOf(assetImageSrc(p)),
-    })),
-  ]
+    }))
+
+  return [...charOpts, ...voiceOpts, ...sceneOpts, ...propOpts]
 })
 
 // 按参考图顺序（场景图在前、角色图居中、道具图在后）为 @名字 建立索引映射，供视频提示词引用替换
@@ -3307,7 +4062,7 @@ function getShotReferenceIndexMap(sb) {
   const scene = getStoryboardScene(sb)
   push(scene?.location || '', scene?.image_url || scene?.imageUrl)
   for (const char of getStoryboardCharacters(sb)) {
-    push(char.name || '', char?.image_url || char?.imageUrl)
+    push(char.name || '', resolveCharacterForStoryboard(sb, char).imageUrl)
   }
   for (const prop of getStoryboardProps(sb)) {
     push(prop.name || '', prop?.image_url || prop?.imageUrl)
@@ -3364,6 +4119,22 @@ const assetUploadLabelMap = computed(() => ({
 }))
 const uploadingAssetKeys = ref([])
 function isUploadingAsset(kind, id) { return uploadingAssetKeys.value.includes(`${kind}:${id}`) }
+function uploadCharStylingImage(charId, stylingId) {
+  pickFile('image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp', async (file) => {
+    const key = `styling:${stylingId}`
+    if (!uploadingAssetKeys.value.includes(key)) uploadingAssetKeys.value.push(key)
+    try {
+      const res = await uploadAPI.image(file)
+      await characterAPI.updateStyling(charId, stylingId, { image_url: res.path, local_path: res.path })
+      toast.success(t('episode.upload.assetDone', { type: t('episode.asset.charPortrait') }))
+      await refresh()
+    } catch (e) {
+      toastError(e)
+    } finally {
+      uploadingAssetKeys.value = uploadingAssetKeys.value.filter(k => k !== key)
+    }
+  })
+}
 function uploadAssetImage(kind, id) {
   pickFile('image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp', async (file) => {
     const key = `${kind}:${id}`
@@ -3469,7 +4240,7 @@ async function doMerge(ids) {
     return
   }
   try {
-    await mergeAPI.merge(epId.value, storyboardIds)
+    await mergeAPI.merge(epId.value, storyboardIds, burnSubtitlesOnMerge.value)
     toast.success(t('episode.export.mergingToast'))
   } catch (e) {
     toastError(e, { fallback: 'episode.export.mergeFailed' })
@@ -3498,14 +4269,16 @@ async function loadConfigs() {
     imageConfigs.value = imgCfgs || []
     videoConfigs.value = vidCfgs || []
     textConfigs.value = txtCfgs || []
+    const firemuxCfg = [...(txtCfgs || []), ...(imgCfgs || []), ...(vidCfgs || [])].find(c => isFiremuxConfig(c))
+    if (firemuxCfg) void ensureFiremuxPricing(firemuxCfg.base_url)
   } catch (e) { console.error('Failed to load AI configs', e) }
 }
 
 onMounted(async () => { await refresh(); loadConfigs(); syncExtractStatus() })
 
-// ===== 应用内引导（工作台）：沿左侧进度栏走 6 步流水线 =====
+// ===== 应用内引导（工作台）：沿顶栏四步向导走完整创作流 =====
 const EPISODE_TOUR = [
-  { element: '.studio-topbar-main', titleKey: 'tour.episode.topbar.title', descKey: 'tour.episode.topbar.desc', popoverSide: 'bottom' },
+  { element: '.studio-topbar', titleKey: 'tour.episode.topbar.title', descKey: 'tour.episode.topbar.desc', popoverSide: 'bottom' },
   { element: '.pipe-section:nth-of-type(1)', titleKey: 'tour.episode.script.title', descKey: 'tour.episode.script.desc', popoverSide: 'right' },
   { element: '.pipe-section:nth-of-type(2)', titleKey: 'tour.episode.assets.title', descKey: 'tour.episode.assets.desc', popoverSide: 'right' },
   { element: '.pipe-section:nth-of-type(2) .pipe-item:last-child', titleKey: 'tour.episode.videos.title', descKey: 'tour.episode.videos.desc', popoverSide: 'right' },
@@ -3513,2752 +4286,3 @@ const EPISODE_TOUR = [
 ]
 onMounted(() => setTimeout(() => autoTour('episode', EPISODE_TOUR, t), 900))
 </script>
-
-<style scoped>
-.voice-reference-hint {
-  margin: 8px 0 0;
-  font-size: 11px;
-  line-height: 1.6;
-  color: var(--text-3);
-}
-/* ===== Studio Layout ===== */
-.studio {
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  overflow: hidden;
-  padding: 8px;
-  gap: 8px;
-  background: var(--surface-base);
-  /* 选中态:中性反色(浅色近黑/深色近白),与进行中(蓝脉冲)/已完成(绿勾)区分,
-     遵循「颜色只承担状态指示」——选中不是状态,保持无色 */
-  --sel: var(--text-0);
-  --sel-bg: var(--bg-active);
-  --sel-text: var(--text-0);
-  --sel-glow: var(--bg-hover);
-}
-
-.studio-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-shrink: 0;
-  min-height: 40px;
-  padding: 4px 10px;
-  border-radius: var(--radius-lg);
-  background: var(--header-bg);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-card);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-}
-
-.studio-topbar-main,
-.sidebar,
-.main {
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-card);
-}
-
-.studio-topbar-main {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0;
-  border: 0;
-  box-shadow: none;
-  backdrop-filter: none;
-  background: transparent;
-  min-width: 0;
-}
-
-/* 用更高特异性压过后面的 .back-btn{height:40px}，保持顶栏紧凑 */
-.studio-topbar .topbar-back {
-  width: auto;
-  min-width: 72px;
-  padding: 0 12px;
-  height: 26px;
-  border-radius: var(--radius-pill);
-  white-space: nowrap;
-  font-size: 11px;
-}
-
-.studio-identity {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.studio-overline {
-  display: none;
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
-
-.studio-title-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.studio-title {
-  font-size: 13px;
-  line-height: 1;
-  letter-spacing: -0.04em;
-  white-space: nowrap;
-}
-
-.studio-episode-chip {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 8px;
-  border-radius: var(--radius-pill);
-  background: var(--accent-bg);
-  color: var(--accent-text);
-  font-size: 9px;
-  font-weight: 700;
-}
-
-.studio-meta-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: nowrap;
-  min-width: 0;
-}
-
-.studio-meta-pill {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 8px;
-  border-radius: var(--radius-pill);
-  background: var(--accent-bg);
-  color: var(--accent-text);
-  font-size: 8px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.studio-meta-pill.is-stage {
-  background: var(--accent-bg);
-  color: var(--accent-text);
-}
-.studio-meta-pill.is-progress {
-  background: var(--success-bg);
-  color: var(--success);
-}
-.studio-meta-inline {
-  font-size: 9px;
-  color: var(--text-3);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.studio-topbar-side {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.studio-actions {
-  display: flex;
-  gap: 6px;
-}
-.studio-topbar .btn {
-  height: 26px;
-  padding: 0 9px;
-  font-size: 10.5px;
-  white-space: nowrap;
-}
-
-.studio-body {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);  /* 列宽跟随侧栏实际宽度（收起时 46px） */
-  gap: 8px;
-  min-height: 0;
-  flex: 1;
-}
-
-/* ===== Sidebar ===== */
-.sidebar {
-  width: 208px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  min-height: 0;
-  border-radius: var(--radius);
-}
-.back-btn {
-  min-width: 40px; width: auto; height: 40px; flex-shrink: 0;
-  display: flex; align-items: center; justify-content: center;
-  gap: 6px;
-  padding: 0 12px;
-  border: none; border-radius: var(--radius-pill);
-  background: var(--overlay-track); color: var(--text-1);
-  cursor: pointer; transition: all 0.18s var(--ease-out);
-  font-size: 12px;
-  font-weight: 650;
-  line-height: 1;
-}
-.back-btn:hover {
-  background: var(--bg-active);
-  color: var(--text-0);
-}
-.back-btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3.5px var(--button-focus);
-}
-
-/* Pipeline Nav */
-.pipeline { flex: 1; overflow-y: auto; padding: 12px 10px 8px; display: flex; flex-direction: column; gap: 8px; }
-.pipe-section { display: flex; flex-direction: column; gap: 2px; }
-.pipe-section-label {
-  display: flex; align-items: center; gap: 5px;
-  font-size: 10.5px; font-weight: 700; color: var(--text-3);
-  text-transform: uppercase; letter-spacing: 0.06em;
-  padding: 0 7px 2px;
-}
-/* 分组标题保持中性灰,状态色只在左侧小指示器上 */
-.pipe-section-state {
-  width: 13px; height: 13px; border-radius: 999px; flex-shrink: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-}
-.pipe-section.is-done .pipe-section-state {
-  background: var(--success-bg); color: var(--success);
-  border: 1px solid var(--success-bg);
-}
-.pipe-section-dot {
-  width: 5px; height: 5px; border-radius: 999px;
-  background: var(--text-3); opacity: 0.55;
-}
-.pipe-section-pulse {
-  width: 6px; height: 6px; border-radius: 999px;
-  background: var(--accent);
-  animation: pipeSectionPulse 1.6s var(--ease-out) infinite;
-}
-@keyframes pipeSectionPulse {
-  0% { box-shadow: 0 0 0 0 var(--accent-glow); }
-  70% { box-shadow: 0 0 0 5px transparent; }
-  100% { box-shadow: 0 0 0 0 transparent; }
-}
-.pipe-section-tag {
-  font-size: 9.5px; font-weight: 600; letter-spacing: 0.03em;
-  color: var(--text-2); background: var(--bg-2);
-  border-radius: 999px; padding: 1px 5px;
-  text-transform: none;
-}
-/* 子步骤进行中:与大环节同步的脉冲点 */
-.pipe-item.doing { color: var(--text-1); }
-.pipe-item.doing .pipe-icon {
-  background: var(--accent-bg);
-  border-color: var(--accent-glow);
-}
-.pipe-item-pulse {
-  width: 6px; height: 6px; border-radius: 999px;
-  background: var(--accent);
-  animation: pipeSectionPulse 1.6s var(--ease-out) infinite;
-}
-.pipe-item {
-  position: relative;
-  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px;
-  padding: 7px 10px;
-  border-radius: var(--radius);
-  font-size: 13px; font-weight: 600;
-  background: transparent; border: 1px solid transparent; color: var(--text-2); cursor: pointer;
-  transition: all 0.18s var(--ease-out); width: 100%; text-align: left;
-}
-.pipe-item:hover {
-  background: var(--bg-hover);
-  border-color: transparent;
-  color: var(--text-0);
-}
-.pipe-item.active {
-  background: var(--sel-bg);
-  color: var(--sel-text);
-  border-color: transparent;
-  box-shadow: none;
-}
-/* ChatFire 签名：激活步骤左侧 3px 品牌色圆角指示条 */
-.pipe-item.active::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 9px;
-  bottom: 9px;
-  width: 3px;
-  border-radius: 999px;
-  background: var(--accent);
-}
-.pipe-item:focus-visible {
-  outline: none;
-  border-color: var(--action-primary);
-  box-shadow: 0 0 0 3px var(--button-focus), var(--button-shadow);
-}
-.pipe-item.done { color: var(--text-2); }
-.pipe-item-sub {
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  padding: 5px 8px;
-  position: relative;
-  min-height: 34px;
-}
-
-.pipe-item-sub:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  left: 15px;
-  top: 23px;
-  bottom: -6px;
-  width: 1px;
-  background: var(--border);
-}
-
-.pipe-icon {
-  width: 16px; height: 16px; border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  background: var(--bg-2); border: 1px solid var(--border);
-  color: var(--text-3); flex-shrink: 0; transition: all 0.15s;
-  position: relative;
-  z-index: 1;
-}
-.pipe-item.active .pipe-icon { background: var(--sel); border-color: var(--sel); color: var(--surface-raised); }
-.pipe-item.done .pipe-icon { background: var(--success-bg); border-color: var(--success-bg); color: var(--success); }
-.pipe-item.active.done .pipe-icon { background: var(--sel); border-color: var(--sel); color: var(--surface-raised); }
-.icon-active { background: var(--sel) !important; border-color: var(--sel) !important; color: var(--surface-raised) !important; }
-.icon-done { background: var(--success-bg) !important; border-color: var(--success-bg) !important; color: var(--success) !important; }
-.pipe-item.active.done .icon-done { background: var(--sel) !important; border-color: var(--sel) !important; color: var(--surface-raised) !important; }
-
-.pipe-label { flex: 1; font-size: 12.5px; }
-.pipe-copy { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.pipe-sub {
-  display: none;
-  font-size: 10px;
-  line-height: 1.35;
-  color: var(--text-3);
-  font-weight: 500;
-}
-.pipe-badge {
-  font-size: 9px; font-weight: 700; padding: 1px 5px;
-  border-radius: 99px; background: var(--bg-3); color: var(--text-3);
-  font-family: var(--font-mono);
-}
-.pipe-badge.badge-done { background: var(--success-bg); color: var(--success); }
-.pipe-spinner { width: 10px; height: 10px; border: 1.5px solid var(--accent-bg); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
-
-/* Sidebar Bottom */
-.sidebar-bottom {
-  padding: 9px 10px 10px;
-  border-top: 1px solid var(--border);
-  display: flex; flex-direction: column; gap: 7px;
-  flex-shrink: 0;
-  background: var(--surface-soft);
-}
-/* 收起/展开按钮 */
-.sidebar-toggle {
-  display: flex; align-items: center; justify-content: center; gap: 5px;
-  width: 100%; min-height: 22px;
-  border: none; border-radius: 6px;
-  background: transparent; color: var(--text-3);
-  font: 600 11px var(--font-body);
-  cursor: pointer; transition: background 0.14s, color 0.14s;
-}
-.sidebar-toggle:hover { background: var(--bg-hover); color: var(--text-0); }
-.sidebar-toggle-icon { transition: transform 0.22s var(--ease-out); flex-shrink: 0; }
-.sidebar.collapsed .sidebar-toggle-icon { transform: rotate(180deg); }
-
-/* ===== 收起态：窄图标栏 ===== */
-.sidebar { transition: width 0.22s var(--ease-out); }
-.sidebar.collapsed { width: 46px; }
-.sidebar.collapsed .pipeline { padding: 12px 5px 8px; gap: 10px; }
-.sidebar.collapsed .pipe-section-label { justify-content: center; padding: 0 0 2px; }
-.sidebar.collapsed .pipe-section-label > span:not(.pipe-section-state) { display: none; }
-.sidebar.collapsed .pipe-item {
-  grid-template-columns: auto; justify-content: center;
-  padding: 6px 0; min-height: 0;
-}
-.sidebar.collapsed .pipe-item .pipe-copy { display: none; }
-.sidebar.collapsed .pipe-item-sub:not(:last-child)::after { display: none; }
-.sidebar.collapsed .pipe-icon { width: 22px; height: 22px; }
-/* 收起态：进行中步骤的角标脉冲点 */
-.pipe-mini-pulse {
-  position: absolute; top: -3px; right: -3px;
-  width: 7px; height: 7px; border-radius: 50%;
-  background: var(--accent);
-  border: 1.5px solid var(--surface-raised);
-  animation: pipeSectionPulse 1.6s var(--ease-out) infinite;
-}
-.sidebar.collapsed .sidebar-progress { display: none; }
-.sidebar.collapsed .sidebar-bottom { padding: 9px 6px 10px; align-items: center; }
-.sidebar.collapsed .refresh-btn { width: 28px; min-height: 28px; padding: 0; font-size: 0; gap: 0; }
-/* 步骤跑马灯：四段主流程进度条，当前段流动光效 */
-.sidebar-progress {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 2px 2px 4px;
-}
-.sidebar-progress-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-.sidebar-progress-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--text-1);
-}
-.sidebar-progress-count {
-  flex-shrink: 0;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-3);
-}
-.sidebar-progress-track {
-  display: flex;
-  gap: 4px;
-}
-.sidebar-progress-seg {
-  position: relative;
-  flex: 1;
-  height: 5px;
-  padding: 0;
-  border: none;
-  border-radius: 999px;
-  background: var(--overlay-track);
-  cursor: pointer;
-  overflow: hidden;
-  transition: background 0.2s var(--ease-out), transform 0.15s var(--ease-out);
-}
-.sidebar-progress-seg:hover { transform: scaleY(1.6); }
-.sidebar-progress-seg:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--button-focus);
-}
-.sidebar-progress-seg.done { background: var(--success); }
-.sidebar-progress-seg.current { background: var(--accent-bg); }
-/* 跑马灯流动光：当前段内的渐变高光持续滑动 */
-.sidebar-progress-seg.current .sidebar-progress-seg-fill {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg,
-    var(--accent) 0%,
-    color-mix(in srgb, var(--accent) 30%, #fff 70%) 50%,
-    var(--accent) 100%);
-  background-size: 220% 100%;
-  animation: seg-marquee 1.5s linear infinite;
-}
-.sidebar-progress-seg:not(.current) .sidebar-progress-seg-fill { display: none; }
-@keyframes seg-marquee {
-  from { background-position: 220% 0; }
-  to { background-position: -220% 0; }
-}
-.sidebar-progress-labels {
-  display: flex;
-  gap: 4px;
-}
-.sidebar-progress-labels span {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: center;
-  font-size: 10.5px;
-  color: var(--text-3);
-}
-.sidebar-progress-labels span.done { color: var(--success); }
-.sidebar-progress-labels span.on {
-  color: var(--accent-text);
-  font-weight: 700;
-}
-.refresh-btn {
-  width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px;
-  min-height: 28px;
-  padding: 0 10px; font-size: 12.5px; font-weight: 650; color: var(--button-text);
-  background: var(--button-bg); border: 1px solid var(--button-border); border-radius: var(--button-radius);
-  cursor: pointer; transition: all 0.18s var(--ease-out);
-  box-shadow: var(--button-shadow);
-}
-.refresh-btn:hover {
-  background: var(--button-bg-hover);
-  border-color: var(--button-border-hover);
-  color: var(--button-text-hover);
-  box-shadow: var(--button-shadow-hover);
-}
-.refresh-btn:focus-visible {
-  outline: none;
-  border-color: var(--action-primary);
-  box-shadow: 0 0 0 3px var(--button-focus), var(--button-shadow-hover);
-}
-
-/* ===== Main Content ===== */
-.main { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; border-radius: var(--radius); }
-.content-panel { flex: 1; display: flex; flex-direction: column; overflow: hidden; position: relative; min-height: 0; }
-.stage-subnav {
-  align-self: flex-start;
-  margin: 4px 12px 0;
-  max-width: calc(100% - 24px);
-  overflow-x: auto;
-  flex-shrink: 0;
-}
-.stage-subnav-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  /* 压过全局 .seg-item{padding:7px 16px}，收紧子导航高度 */
-  padding: 4px 13px;
-  font-size: 12px;
-}
-.stage-subnav-item.active {
-  background: var(--seg-active-bg);
-  color: var(--text-0);
-  box-shadow: 0 1px 4px rgba(0,0,0,0.12);
-}
-.stage-subnav-item.done {
-  color: var(--text-1);
-}
-.stage-subnav-item.active.done {
-  color: var(--text-0);
-}
-.stage-subnav-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--success);
-}
-
-/* Toolbar */
-.step-toolbar {
-  display: flex; align-items: center; gap: 10px;
-  min-height: 44px;
-  padding: 8px 12px; border-bottom: 1px solid var(--border);
-  background: var(--surface-raised); flex-shrink: 0;
-}
-.prod-toolbar { background: var(--surface-raised); }
-.toolbar-left { display: flex; align-items: center; gap: 8px; flex: 1; }
-.toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.step-indicator { display: flex; align-items: center; gap: 8px; }
-.step-num {
-  width: 26px; height: 26px; border-radius: 10px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--accent-bg);
-  font-family: var(--font-mono); font-size: 10px; font-weight: 800; color: var(--accent-text); letter-spacing: 0.05em;
-}
-.step-name { font-size: 12.5px; font-weight: 700; color: var(--text-1); font-family: var(--font-display); }
-.char-count { font-size: 11px; color: var(--text-3); font-family: var(--font-mono); }
-
-/* Editor Area */
-.step-editor { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.fill-textarea {
-  flex: 1; border: none; border-radius: 0; padding: 26px 28px;
-  font-size: 13.5px; line-height: 1.9; resize: none; outline: none;
-  font-family: var(--font-body); background: var(--bg-input); color: var(--text-0);
-}
-.fill-textarea:focus { box-shadow: none; }
-
-/* Step Empty State */
-.step-empty {
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  flex: 1; min-height: 300px; gap: 10px; padding: 46px;
-  animation: fadeIn 0.3s var(--ease-out);
-}
-.empty-visual {
-  width: 72px; height: 72px; border-radius: 22px;
-  background: var(--bg-1); color: var(--accent);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-sm);
-  display: flex; align-items: center; justify-content: center;
-  margin-bottom: 8px;
-}
-.empty-title { font-size: 22px; font-weight: 700; font-family: var(--font-display); color: var(--text-0); }
-.empty-desc { font-size: 13px; color: var(--text-2); max-width: 420px; text-align: center; line-height: 1.8; }
-.step-empty-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; }
-
-/* Step Loading */
-.step-loading {
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  flex: 1; gap: 12px;
-}
-.loading-text { font-size: 13px; color: var(--text-2); }
-
-.storyboard-ref-list {
-  min-height: 0;
-  overflow-y: auto;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-/* 嵌入中栏时：不自带内边距；高度封顶内部滚动，避免把下方提示词顶出首屏 */
-.storyboard-ref-list.is-embedded { overflow: visible; padding: 0; }
-.video-main-grid .storyboard-ref-list.is-embedded { max-height: 300px; overflow-y: auto; }
-/* 视频列表选择模式快捷操作：复用分段芯片样式，去掉顶部虚线分隔 */
-.video-quick-actions { margin: 0 12px 10px; padding-top: 0; border-top: none; }
-.storyboard-ref-group {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5px;
-}
-.storyboard-ref-group + .storyboard-ref-group {
-  margin-top: 4px;
-}
-.storyboard-ref-group-label {
-  grid-column: 1 / -1;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-3);
-  letter-spacing: 0.02em;
-  padding: 0 2px;
-}
-.storyboard-ref-goto {
-  flex-shrink: 0;
-  align-self: center;
-  border: none;
-  background: transparent;
-  padding: 0 2px;
-  border-radius: var(--radius-sm, 6px);
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--accent);
-  cursor: pointer;
-}
-.storyboard-ref-goto:hover {
-  background: var(--accent-bg);
-}
-.storyboard-ref-item {
-  display: grid;
-  grid-template-columns: 30px minmax(0, 1fr);
-  gap: 8px;
-  align-items: center;
-  padding: 5px 7px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface-raised);
-  cursor: pointer;
-  transition: border-color 0.15s var(--ease-out), opacity 0.15s var(--ease-out);
-}
-.storyboard-ref-item:hover { border-color: var(--accent); }
-.storyboard-ref-item:not(.bound) {
-  background: transparent;
-  border-color: var(--border);
-  opacity: 0.72;
-}
-.storyboard-ref-item:not(.bound):hover { opacity: 1; border-color: var(--accent); }
-.storyboard-ref-item:not(.bound) .storyboard-ref-main .storyboard-ref-name { color: var(--text-2); }
-.storyboard-ref-item.bound {
-  border-color: var(--accent);
-  background: var(--accent-bg);
-}
-.storyboard-ref-item.bound:hover { border-color: var(--accent); }
-.storyboard-ref-thumb {
-  width: 30px;
-  aspect-ratio: 1;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--surface-outline);
-  overflow: hidden;
-  background: var(--bg-2);
-  color: var(--text-3);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10px;
-  font-weight: 800;
-}
-.storyboard-ref-thumb:disabled { cursor: default; }
-.storyboard-ref-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.storyboard-ref-main { min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; }
-.storyboard-ref-name {
-  flex: none;
-  max-width: 42%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-0);
-}
-.storyboard-ref-state {
-  flex-shrink: 0;
-  margin-left: auto;
-  font-size: 10px;
-  color: var(--text-3);
-}
-.storyboard-ref-state.is-ready { color: var(--success); }
-.storyboard-ref-meta {
-  flex: 1;
-  min-width: 0;
-  font-size: 10.5px;
-  color: var(--text-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.storyboard-ref-empty {
-  padding: 14px 10px;
-  color: var(--text-3);
-  font-size: 12px;
-  line-height: 1.5;
-  border: 1px dashed var(--surface-outline);
-  border-radius: var(--radius);
-}
-.detail-panel { flex: 1; display: flex; flex-direction: column; overflow-y: auto; min-width: 0; }
-.detail-head { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
-.detail-head-copy { display: flex; flex-direction: column; gap: 2px; }
-.detail-head-title { font-size: 14px; font-weight: 700; color: var(--text-0); }
-.detail-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
-.detail-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(220px, 0.9fr);
-  gap: 12px;
-  padding: 12px;
-  border-radius: var(--radius-lg);
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-}
-.detail-hero-copy { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.detail-hero-label {
-  font-size: 10px; font-weight: 700; letter-spacing: 0.12em;
-  text-transform: uppercase; color: var(--text-3);
-}
-.detail-hero-text { font-size: 13px; color: var(--text-1); line-height: 1.7; }
-.detail-status-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.detail-section {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: var(--radius-lg);
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-}
-.detail-section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.detail-section-title { font-size: 12px; font-weight: 700; color: var(--text-0); }
-.detail-section-copy { font-size: 11px; color: var(--text-3); }
-
-/* Field */
-.field { display: flex; flex-direction: column; gap: 5px; }
-.field-label { font-size: 12px; font-weight: 500; color: var(--text-1); }
-.field-row { display: flex; gap: 12px; }
-.field-grid { display: grid; gap: 12px; }
-.field-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.field-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.locked-config {
-  display: inline-flex;
-  align-items: center;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 999px;
-  background: var(--surface-muted);
-  border: 1px solid var(--surface-outline);
-  color: var(--text-1);
-  font-size: 11px;
-  font-weight: 600;
-}
-.locked-config-banner {
-  margin-bottom: 8px;
-  font-size: 12px;
-  color: var(--text-2);
-}
-
-/* Production tabs */
-.prod-tabs { display: flex; gap: 4px; background: var(--bg-2); border-radius: var(--radius); padding: 2px; }
-.prod-tab {
-  display: flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 10px; font-size: 11px;
-  border: 1px solid transparent; background: transparent; color: var(--text-2); cursor: pointer;
-  border-radius: calc(var(--radius) - 2px); transition: all 0.18s var(--ease-out); font-weight: 650;
-  line-height: 1;
-}
-.prod-tab:hover { color: var(--text-0); background: var(--button-bg); border-color: var(--button-border); }
-.prod-tab.active { background: var(--accent-bg); color: var(--accent-text); font-weight: 650; border-color: var(--accent-glow); box-shadow: none; }
-.prod-tab:focus-visible {
-  outline: none;
-  border-color: var(--action-primary);
-  box-shadow: 0 0 0 3px var(--button-focus), var(--button-shadow);
-}
-.prod-tab-badge { font-size: 10px; font-family: var(--font-mono); padding: 0 4px; background: var(--bg-3); border-radius: 99px; }
-.prod-tab.active .prod-tab-badge { background: var(--accent-bg); color: var(--accent-text); }
-
-/* Production content */
-.prod-content { flex: 1; overflow-y: auto; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
-.prod-section-bar { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-
-/* 资产栏动作：提取（虚线中性）与批量生成（强调色）视觉分组 */
-.asset-bar-actions { align-items: center; }
-.asset-bar-divider { width: 1px; height: 16px; margin: 0 4px; background: var(--surface-outline-strong); }
-.asset-btn-extract {
-  background: transparent;
-  color: var(--text-2);
-  box-shadow: none;
-  border: 1px dashed var(--surface-outline-strong);
-}
-.asset-btn-extract:hover { background: var(--surface-muted); color: var(--text-1); }
-.asset-btn-batch {
-  background: var(--accent-bg);
-  color: var(--accent-text);
-  box-shadow: none;
-}
-.asset-btn-batch:hover { background: var(--accent); color: var(--on-accent); }
-
-/* 资产分区标题：新增入口 + 卡片删除按钮 */
-.asset-section-title { display: flex; align-items: center; gap: 8px; }
-.asset-add-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px dashed var(--surface-outline-strong);
-  background: transparent;
-  color: var(--text-3);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: color 0.15s, border-color 0.15s;
-}
-.asset-add-btn:hover { color: var(--accent-text); border-color: var(--accent-text); }
-.character-asset-card, .asset-click-card { position: relative; }
-.asset-del-btn {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 3;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  background: rgba(0, 0, 0, 0.5);
-  color: #fff;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.15s, background 0.15s;
-}
-.asset-del-btn:hover { background: var(--action-danger); }
-.character-asset-card:hover .asset-del-btn,
-.asset-click-card:hover .asset-del-btn { opacity: 1; }
-
-/* 分镜勾选：选择后批量生成视频提示词 */
-.shot-check {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 4px;
-  border: 1.5px solid var(--surface-outline-strong);
-  background: transparent;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--on-accent);
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
-}
-.shot-check:hover { border-color: var(--accent); }
-.shot-check.on { background: var(--accent); border-color: var(--accent); }
-.shot-quick-btn {
-  border: none;
-  background: transparent;
-  color: var(--accent-text);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 0;
-  white-space: nowrap;
-}
-.shot-quick-btn:hover { text-decoration: underline; }
-/* 多选模式：头部快捷操作独立一行，分段芯片样式 */
-.shot-quick-actions {
-  display: flex;
-  gap: 6px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--surface-outline);
-}
-.shot-quick-actions .shot-quick-btn {
-  flex: 1;
-  padding: 5px 0;
-  border-radius: 6px;
-  background: var(--bg-2);
-  color: var(--text-2);
-  text-align: center;
-  transition: background 0.15s, color 0.15s;
-}
-.shot-quick-actions .shot-quick-btn:hover {
-  background: var(--accent-bg);
-  color: var(--accent-text);
-  text-decoration: none;
-}
-
-/* 新增资产弹窗 */
-.asset-create-dialog { width: 440px; max-width: calc(100vw - 48px); }
-.asset-create-body { display: flex; flex-direction: column; gap: 10px; }
-
-/* Asset grid */
-.asset-section-title {
-  margin-top: 2px;
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--text-1);
-  letter-spacing: 0.04em;
-}
-.prop-name-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.prop-name-row .asset-name {
-  min-width: 0;
-}
-.asset-props-empty {
-  padding: 14px;
-  border: 1px dashed var(--surface-outline);
-  border-radius: var(--radius);
-  color: var(--text-3);
-  font-size: 12px;
-  text-align: center;
-}
-.asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; align-items: stretch; }
-.character-asset-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 260px));
-  justify-content: start;
-  gap: 10px;
-}
-.asset-card {
-  display: flex; flex-direction: column; overflow: hidden;
-  transition: transform 0.18s var(--ease-out), box-shadow 0.18s var(--ease-out), border-color 0.18s var(--ease-out);
-}
-.asset-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lift); }
-.asset-click-card,
-.character-asset-card {
-  cursor: pointer;
-}
-.asset-click-card:focus-visible,
-.character-asset-card:focus-visible {
-  outline: none;
-  border-color: var(--accent-glow);
-  box-shadow: 0 0 0 3px var(--button-focus), var(--shadow-panel);
-}
-.character-asset-card {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  min-height: 0;
-  transition: transform 0.18s var(--ease-out), box-shadow 0.18s var(--ease-out), border-color 0.18s var(--ease-out);
-}
-.character-asset-card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-lift);
-  border-color: var(--border-strong);
-}
-.character-portrait {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  align-self: start;
-  margin: 0;
-  border: 1px solid var(--surface-outline);
-  border-radius: var(--radius);
-  background: var(--bg-2);
-  overflow: hidden;
-}
-.character-portrait img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.character-portrait-empty {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-3);
-}
-.character-asset-main {
-  min-width: 0;
-  width: 100%;
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.character-asset-overview {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.character-asset-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-.character-title-block {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.character-name-row {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  flex-wrap: wrap;
-}
-.character-name {
-  font-size: 13px;
-  line-height: 1.25;
-  color: var(--text-0);
-}
-.character-gen-btn { flex-shrink: 0; align-self: center; }
-.studio-model-picks {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-right: 12px;
-  padding-right: 12px;
-  border-right: 1px solid var(--border);
-}
-.asset-final-prompt {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-top: 7px;
-  border-top: 1px solid var(--border);
-  font-size: 10.5px;
-  line-height: 1.5;
-}
-.afp-label {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  color: var(--text-3);
-}
-.afp-text {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  word-break: break-word;
-  color: var(--text-2);
-}
-.afp-text.dim { color: var(--text-3); }
-.asset-final {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  word-break: break-word;
-  color: var(--text-2);
-}
-.asset-final .afp-label { margin-right: 4px; }
-.character-visual-summary {
-  max-width: 100%;
-  display: flex;
-  gap: 8px;
-  overflow: hidden;
-  color: var(--text-3);
-  font-size: 10.5px;
-  line-height: 1.45;
-  white-space: nowrap;
-}
-.character-visual-summary span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.asset-cover { position: relative; aspect-ratio: 1; background: var(--bg-2); overflow: hidden; }
-.asset-cover.wide { aspect-ratio: 16/9; }
-.asset-cover img { width: 100%; height: 100%; object-fit: cover; }
-.previewable-image { cursor: zoom-in; transition: transform 0.18s var(--ease-out), filter 0.18s var(--ease-out); }
-.previewable-image:hover { transform: scale(1.015); filter: saturate(1.04); }
-.asset-cover-badge {
-  position: absolute;
-  top: 7px;
-  left: 7px;
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(255,255,255,0.85);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 1px 4px rgba(0,0,0,0.08);
-  color: var(--text-2);
-  font-size: 9.5px;
-  font-weight: 700;
-}
-.asset-cover-badge.is-ready {
-  background: var(--success-bg);
-  color: var(--tag-success-text);
-}
-.asset-cover-badge.is-pending {
-  background: var(--accent-bg);
-  color: var(--accent-text);
-}
-.asset-cover-empty { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: var(--text-3); }
-.asset-body {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 9px 11px 8px;
-  min-width: 0;
-}
-.asset-name {
-  font-size: 13px;
-  font-weight: 650;
-  color: var(--text-0);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.asset-meta { font-size: 11px; line-height: 1.5; }
-.asset-desc {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  word-break: break-word;
-}
-.asset-light {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.asset-foot { display: flex; align-items: center; gap: 4px; padding: 7px 11px; border-top: 1px solid var(--border); }
-
-/* Frame grid */
-.frame-grid { display: flex; flex-direction: column; gap: 8px; }
-.frame-row {
-  display: flex; align-items: center; gap: 14px;
-  padding: 12px 14px; cursor: pointer;
-  border-radius: var(--radius-lg);
-  transition: all 0.15s;
-  border: 1.5px solid transparent;
-}
-.frame-row:hover { background: var(--bg-0); border-color: var(--border); }
-.frame-row.active {
-  background: var(--bg-0);
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-glow);
-}
-.frame-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.frame-top { display: flex; align-items: center; gap: 8px; }
-.frame-num {
-  font-size: 13px; font-family: var(--font-mono); font-weight: 800;
-  color: var(--accent);
-}
-.frame-badge {
-  font-size: 11px; font-weight: 600; padding: 2px 8px;
-  border-radius: 20px;
-  background: var(--accent-bg); color: var(--accent);
-  border: 1px solid var(--accent-glow);
-  white-space: nowrap;
-}
-.frame-desc {
-  font-size: 12px; line-height: 1.5; color: var(--text-1);
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.frame-meta { display: flex; align-items: center; gap: 6px; }
-.frame-thumbs { display: flex; gap: 8px; flex-shrink: 0; }
-.frame-thumb-wrap { display: flex; flex-direction: column; gap: 3px; align-items: center; }
-.frame-thumb-label { font-size: 10px; font-weight: 600; color: var(--text-3); }
-.frame-thumb {
-  position: relative; width: 130px; aspect-ratio: 16/9;
-  border-radius: 6px; overflow: hidden;
-  background: var(--bg-2); cursor: pointer;
-  transition: all 0.15s; border: 1.5px solid var(--border);
-}
-.frame-thumb:hover { border-color: var(--accent); box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
-.frame-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.frame-thumb-empty { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: var(--text-3); }
-.frame-re {
-  position: absolute; top: 3px; right: 3px; width: 18px; height: 18px;
-  border-radius: 50%; background: rgba(0,0,0,0.5); color: #fff;
-  display: none; align-items: center; justify-content: center;
-}
-.frame-thumb:hover .frame-re { display: flex; }
-.frame-scroll { flex: 1; overflow-y: auto; padding: 10px 12px; }
-.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bg-3); flex-shrink: 0; }
-.dot.ok { background: var(--success); }
-.dot.pending {
-  background: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-glow);
-}
-
-/* Video tasks */
-.video-task-workbench {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(460px, 55%);
-  overflow: hidden;
-  border: 1px solid var(--surface-outline);
-  border-radius: var(--radius-lg);
-  background: var(--surface-raised);
-}
-.video-task-workbench.has-player {
-  grid-template-columns: var(--vleft, 236px) minmax(0, 1fr);
-}
-.video-task-side {
-  min-width: 0;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--vright, 340px);
-  border-left: 1px solid var(--border);
-  background: var(--surface-muted);
-}
-/* 三栏拖拽分隔条：透明热区覆盖分界，悬停/拖动时亮起 */
-.video-col-divider {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 9px;
-  z-index: 6;
-  cursor: col-resize;
-  touch-action: none;
-}
-.video-col-divider.is-left { left: calc(var(--vleft, 236px) - 4px); }
-.video-col-divider.is-right { right: calc(var(--vright, 340px) - 4px); }
-.video-col-divider::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 4px;
-  width: 1px;
-  background: transparent;
-  transition: background 0.15s, box-shadow 0.15s;
-}
-.video-col-divider:hover::after,
-.video-col-divider:active::after {
-  background: var(--accent);
-  box-shadow: 0 0 6px var(--accent-glow);
-}
-:global(body.is-video-col-dragging) { cursor: col-resize; user-select: none; }
-/* 中列：纯编辑区（分镜描述/氛围/视频提示词），占满高度 */
-.video-main-col {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-}
-.video-main-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 14px 16px 16px;
-  background: var(--surface-raised);
-}
-/* 生成前检查动线集中一屏：上双栏（画面描述/氛围 ｜ 参考绑定），下整宽（视频提示词） */
-.video-main-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-.video-remote-source {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 12px;
-  font-size: 12px;
-  color: var(--text-2);
-}
-.video-remote-source a { max-width: 100%; overflow-wrap: anywhere; color: var(--accent); }
-
-.video-player-history {
-  min-height: 0;
-  padding: 8px 12px 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-raised);
-}
-.video-player-history-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 7px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-2);
-}
-.video-player-history-count {
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--overlay-track);
-  color: var(--text-3);
-  font-size: 10px;
-  font-weight: 750;
-}
-.video-player-history-list {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding-bottom: 2px;
-}
-.video-history-item {
-  position: relative;
-  flex: 0 0 auto;
-  width: 96px;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  border: 1.5px solid var(--surface-outline);
-  border-radius: var(--radius);
-  background: var(--media-surface);
-  cursor: pointer;
-  transition: border-color 0.16s var(--ease-out), box-shadow 0.16s var(--ease-out);
-}
-.video-history-item:hover { border-color: var(--border-strong); }
-.video-history-item video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.video-history-item.current {
-  border-color: var(--accent);
-}
-.video-history-item.viewing {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-glow);
-}
-.video-history-time {
-  position: absolute;
-  left: 4px;
-  bottom: 4px;
-  padding: 1px 4px;
-  border-radius: 3px;
-  background: rgba(0,0,0,0.6);
-  color: #fff;
-  font-family: var(--font-mono);
-  font-size: 9px;
-}
-.video-history-badge {
-  position: absolute;
-  right: 4px;
-  top: 4px;
-  padding: 1px 5px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 9px;
-  font-weight: 700;
-}
-.video-history-del {
-  position: absolute;
-  right: 3px;
-  top: 3px;
-  width: 16px;
-  height: 16px;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 50%;
-  background: rgba(0,0,0,0.62);
-  color: #fff;
-  font-size: 11px;
-  line-height: 1;
-  cursor: pointer;
-}
-.video-history-item:hover .video-history-del { display: flex; }
-.video-task-player {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-raised);
-}
-.video-player-head {
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--surface-outline);
-}
-.video-player-head-info {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.video-player-title { color: var(--text-0); font-size: 13px; font-weight: 700; white-space: nowrap; }
-.video-player-sub { color: var(--text-3); font-size: 11px; white-space: nowrap; }
-.video-player-stage {
-  flex: none;
-  aspect-ratio: 16 / 9;
-  max-height: 220px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--media-surface);
-}
-.video-player-video {
-  width: 100%;
-  height: 100%;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-  display: block;
-}
-/* 空态：保留 16:9 播放框，内容居中（图标 + 文案 + 生成按钮） */
-.video-player-empty {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  gap: 6px;
-  padding: 14px 16px;
-  color: var(--text-3);
-}
-.video-player-empty-copy { display: flex; flex-direction: column; align-items: center; }
-.video-player-empty-title { color: var(--text-1); font-size: 12.5px; font-weight: 700; }
-.video-player-empty-desc { margin-top: 2px; font-size: 11px; line-height: 1.5; }
-.video-player-empty-action { flex-shrink: 0; margin-top: 4px; }
-.video-task-list {
-  min-height: 0;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  border: 0;
-  border-radius: 0;
-  background: var(--surface-raised);
-}
-.video-task-head {
-  min-height: 48px;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--surface-outline);
-}
-.video-task-title {
-  font-size: 13px;
-  line-height: 1.2;
-  font-weight: 850;
-  color: var(--text-0);
-}
-.video-task-meta {
-  margin-top: 3px;
-  font-size: 11px;
-  line-height: 1.35;
-  color: var(--text-3);
-}
-.video-task-metrics {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.video-task-metric,
-.video-task-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 22px;
-  padding: 0 8px;
-  border: 1px solid var(--surface-outline);
-  border-radius: 999px;
-  background: var(--overlay-track);
-  color: var(--text-2);
-  font-size: 11px;
-  font-weight: 750;
-  white-space: nowrap;
-}
-.video-task-metric.is-done,
-.video-task-status.is-done {
-  color: var(--success);
-  border-color: var(--success-bg);
-  background: var(--success-bg);
-}
-.video-task-metric.is-pending,
-.video-task-status.is-pending,
-.video-task-status.is-ready {
-  color: var(--accent-text);
-  border-color: var(--accent-glow);
-  background: var(--accent-bg);
-}
-.video-task-metric.is-failed,
-.video-task-status.is-failed,
-.video-task-status.is-blocked {
-  color: var(--warning);
-  border-color: var(--warning-bg);
-  background: var(--warning-bg);
-}
-.video-task-table {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-}
-/* 统计徽章兼作筛选器 */
-button.video-task-metric { cursor: pointer; font-family: inherit; transition: box-shadow 0.15s; }
-button.video-task-metric:hover { box-shadow: 0 0 0 2px var(--sel-glow); }
-button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
-/* 批量视频：选择模式 */
-.btn.is-on { border-color: var(--accent); color: var(--accent-text); background: var(--accent-bg); }
-.video-retry-failed { color: var(--warning); border-color: var(--warning-bg); }
-.video-task-row.is-selected { background: var(--sel-bg); box-shadow: inset 0 0 0 1.5px var(--sel); }
-.video-task-check {
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  z-index: 2;
-  background: rgba(0,0,0,0.45);
-  border-color: rgba(255,255,255,0.55);
-}
-.video-task-check.on { background: var(--accent); border-color: var(--accent); }
-/* 生成前生效配置小结 */
-.video-inspector-effective {
-  margin: 0;
-  padding: 4px 8px;
-  border: 1px solid var(--accent-glow);
-  border-radius: var(--radius);
-  background: var(--accent-bg);
-  color: var(--accent-text);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.4;
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* 生成参数：强调卡片，时长是当前分镜生成的核心参数 */
-.video-params-card {
-  padding: 7px 10px;
-  border: 1px solid var(--accent-glow);
-  border-radius: var(--radius-lg);
-  background: var(--accent-bg);
-}
-/* 审核失败引导 */
-.video-task-error-hint {
-  margin-top: 3px;
-  color: var(--accent-text);
-  font-weight: 600;
-}
-/* 批量生成确认弹窗 */
-.batch-video-dialog { width: 420px; max-width: calc(100vw - 48px); }
-.batch-video-body { display: flex; flex-direction: column; gap: 10px; }
-.batch-video-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 13px;
-  color: var(--text-2);
-  padding: 8px 12px;
-  border: 1px solid var(--surface-outline);
-  border-radius: var(--radius);
-  background: var(--bg-input);
-}
-.batch-video-row strong { color: var(--text-0); font-weight: 600; }
-.batch-video-note { margin: 4px 0 0; font-size: 11px; color: var(--text-3); line-height: 1.6; }
-.video-task-row {
-  display: grid;
-  grid-template-columns: 56px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-top: 1px solid var(--surface-outline);
-  transition: background 0.16s var(--ease-out), border-color 0.16s var(--ease-out);
-  cursor: pointer;
-}
-.video-task-row:first-child {
-  border-top: 0;
-}
-.video-task-row:hover,
-.video-task-row.is-pending {
-  background: var(--bg-hover);
-}
-.video-task-row.is-failed {
-  background: var(--error-bg);
-}
-.video-task-row.active {
-  background: var(--sel-bg);
-  box-shadow: inset 0 0 0 1.5px var(--sel), 0 0 0 3px var(--sel-glow);
-}
-.video-task-row:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-.video-task-preview {
-  position: relative;
-  width: 56px;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  border: 1px solid var(--surface-outline);
-  border-radius: var(--radius-sm);
-  background: var(--bg-2);
-}
-.video-task-preview video,
-.video-task-preview img {
-  width: 100%;
-  height: 100%;
-  display: block;
-  object-fit: cover;
-}
-.video-task-empty {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-3);
-}
-.video-task-index {
-  position: absolute;
-  left: 3px;
-  top: 3px;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: rgba(0,0,0,0.56);
-  color: #fff;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 800;
-}
-.video-task-main {
-  min-width: 0;
-}
-.video-task-line {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.video-task-name {
-  min-width: 0;
-  font-size: 12px;
-  line-height: 1.35;
-  color: var(--text-0);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.video-task-meta-line {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 2px;
-  font-size: 10.5px;
-  color: var(--text-3);
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-}
-.video-task-loc {
-  color: var(--text-2);
-}
-.video-task-sep { color: var(--text-3); opacity: 0.5; }
-.video-task-error {
-  margin-top: 5px;
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--error);
-}
-.video-task-error-hint {
-  margin-top: 3px;
-  color: var(--accent-text, var(--accent));
-  font-weight: 600;
-}
-.video-task-status {
-  justify-self: end;
-  align-self: center;
-}
-/* 行内紧凑状态（窄列表用）：小圆点 + 文字 */
-.video-task-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-.video-task-state.is-done { color: var(--success); }
-.video-task-state.is-pending { color: var(--accent-text); }
-.video-task-state.is-failed { color: var(--warning); }
-.video-task-action {
-  justify-self: end;
-  align-self: center;
-  min-width: 0;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-}
-.video-task-inspector {
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  border-left: 1px solid var(--border);
-  background: var(--surface-muted);
-}
-.video-task-inspector .video-task-player,
-.video-task-inspector .video-player-history {
-  flex: none;
-}
-.video-inspector-head {
-  min-height: 56px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--surface-outline);
-}
-.video-inspector-title { color: var(--text-0); font-size: 14px; font-weight: 700; }
-.video-inspector-sub { margin-top: 2px; color: var(--text-3); font-size: 11px; }
-.video-inspector-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 16px 18px 18px; }
-/* 时长参数 + 生成操作常驻底部：不随检查器滚动 */
-.video-inspector-footer {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 9px 14px 11px;
-  border-top: 1px solid var(--border);
-  background: var(--surface-muted);
-}
-.video-inspector-section { display: flex; flex-direction: column; gap: 7px; }
-.video-inspector-label { color: var(--text-0); font-size: 12px; font-weight: 700; }
-.video-inspector-label-hero {
-  color: var(--accent);
-  font-size: 13px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.video-inspector-label-hero::before {
-  content: '';
-  width: 3px;
-  height: 13px;
-  border-radius: 2px;
-  background: var(--accent);
-}
-.video-inspector-prompt-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-/* MentionTextarea 内部元素需 :deep 穿透（scoped 样式默认到不了子组件内部） */
-:deep(.video-inspector-prompt) {
-  min-height: 176px;
-  font-size: 13px;
-  line-height: 1.6;
-}
-.video-inspector-params { display: grid; gap: 8px; }
-.video-inspector-params div { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
-.video-inspector-params dt { color: var(--text-3); }
-.video-inspector-params dd { margin: 0; color: var(--text-1); text-align: right; }
-.video-inspector-action { width: 100%; min-height: 32px; height: 32px; padding: 0 12px; font-size: 12.5px; }
-/* 绑定参考图：当前分镜已绑定素材的图片平铺（生成时作为参考图提交） */
-.video-bound-refs { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
-.video-bound-ref {
-  position: relative;
-  aspect-ratio: 1;
-  overflow: hidden;
-  padding: 0;
-  border: 1px solid var(--surface-outline);
-  border-radius: var(--radius);
-  background: var(--bg-2);
-  color: var(--text-3);
-  cursor: pointer;
-  transition: border-color 0.15s var(--ease-out);
-}
-.video-bound-ref:hover { border-color: var(--accent); }
-.video-bound-ref:disabled { cursor: default; }
-.video-bound-ref:disabled:hover { border-color: var(--surface-outline); }
-.video-bound-ref img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.video-bound-ref small {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 2px 5px;
-  background: rgba(0,0,0,0.58);
-  color: #fff;
-  font-size: 9.5px;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.video-bound-ref-empty { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 11px; }
-.video-bound-refs-empty { padding: 10px; border: 1px dashed var(--surface-outline); border-radius: var(--radius); color: var(--text-3); font-size: 11px; line-height: 1.5; }
-.video-param-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; white-space: nowrap; }
-.video-param-name { color: var(--text-1); font-weight: 600; flex-shrink: 0; }
-.video-param-value { color: var(--text-1); text-align: right; font-size: 11px; }
-.video-param-control { display: inline-flex; align-items: center; gap: 6px; }
-.video-param-unit { font-size: 11px; color: var(--text-2); }
-.video-duration-input { width: 56px; height: 24px; padding: 2px 6px; font-size: 12px; font-weight: 700; font-family: var(--font-mono); text-align: center; }
-
-/* Prod grid */
-.prod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
-.prod-card {
-  display: flex; flex-direction: column; overflow: hidden;
-  transition: transform 0.18s var(--ease-out), box-shadow 0.18s var(--ease-out), border-color 0.18s var(--ease-out);
-  border-radius: 20px;
-  background: var(--surface-raised);
-  border: 1px solid var(--surface-outline);
-}
-.prod-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lift); }
-.prod-cover { position: relative; aspect-ratio: 16/9; background: var(--bg-2); overflow: hidden; }
-.prod-cover img { width: 100%; height: 100%; object-fit: cover; }
-.prod-video { width: 100%; height: 100%; object-fit: cover; background: #000; display: block; }
-.prod-cover-empty { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: var(--text-3); }
-.prod-idx {
-  position: absolute; top: 5px; left: 5px; font-size: 10px; font-weight: 700;
-  font-family: var(--font-mono); background: rgba(0,0,0,0.5); color: #fff; padding: 1px 5px; border-radius: 3px;
-}
-.prod-overlay-badge {
-  position: absolute; bottom: 5px; right: 5px; font-size: 10px; font-weight: 600;
-  background: var(--success); color: var(--on-accent); padding: 1px 5px; border-radius: 3px;
-}
-.prod-info { padding: 10px 12px 8px; }
-.prod-desc { font-size: 12px; line-height: 1.4; }
-.prod-meta-line { margin-top: 5px; font-size: 10px; color: var(--text-3); }
-.prod-dots { display: flex; align-items: center; gap: 4px; margin-top: 5px; color: var(--text-3); }
-.prod-error {
-  margin-top: 6px;
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--error);
-}
-.prod-actions { display: flex; gap: 6px; padding: 8px 10px 10px; border-top: 1px solid var(--surface-outline); }
-.prod-actions .btn { flex: 1; justify-content: center; }
-
-/* Asset detail dialog */
-.asset-detail-overlay {
-  z-index: 118;
-  padding: 28px;
-}
-.asset-detail-dialog {
-  width: min(1040px, calc(100vw - 56px));
-  max-height: calc(100vh - 56px);
-}
-.asset-detail-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--surface-outline);
-}
-.asset-detail-title-block {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.asset-detail-kicker {
-  color: var(--text-3);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-.asset-detail-title {
-  margin: 0;
-  color: var(--text-0);
-  font-size: 18px;
-  line-height: 1.2;
-  font-family: var(--font-display);
-}
-.asset-detail-head-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-.asset-detail-body {
-  min-height: 0;
-  overflow: auto;
-  padding: 16px;
-}
-.asset-detail-shell {
-  display: grid;
-  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
-  gap: 14px;
-  align-items: start;
-}
-.asset-detail-preview-panel,
-.asset-detail-editor-panel {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.asset-detail-preview-panel {
-  position: sticky;
-  top: 0;
-}
-.asset-detail-section-title {
-  min-height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  color: var(--text-1);
-  font-size: 12px;
-  font-weight: 820;
-  letter-spacing: 0.02em;
-}
-.asset-detail-section-title .dim {
-  font-size: 11px;
-  font-weight: 560;
-  letter-spacing: 0;
-  text-align: right;
-}
-.asset-detail-state {
-  min-height: 20px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: var(--overlay-track);
-  color: var(--text-3);
-  font-size: 10px;
-  font-weight: 760;
-  white-space: nowrap;
-}
-.asset-detail-state.is-ready {
-  color: var(--success);
-  background: var(--success-bg);
-}
-.asset-detail-media-frame {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  display: block;
-  padding: 0;
-  border: 1px solid var(--surface-outline);
-  border-radius: var(--radius);
-  background: var(--bg-2);
-  color: var(--text-3);
-  overflow: hidden;
-  cursor: zoom-in;
-}
-.asset-detail-media-frame:disabled {
-  cursor: default;
-  opacity: 1;
-}
-.asset-detail-media-frame:focus-visible {
-  outline: none;
-  border-color: var(--action-primary);
-  box-shadow: 0 0 0 3px var(--button-focus);
-}
-.asset-detail-media-frame img {
-  width: 100%;
-  height: 100%;
-  display: block;
-  object-fit: cover;
-}
-.asset-detail-media-empty {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-3);
-}
-.asset-detail-desc {
-  margin: 0;
-  color: var(--text-1);
-  font-size: 13px;
-  line-height: 1.7;
-}
-.asset-detail-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-.asset-detail-field {
-  min-width: 0;
-  padding: 9px 10px;
-  border: 1px solid var(--surface-outline);
-  border-radius: var(--radius);
-  background: var(--surface-muted);
-}
-.asset-detail-field span,
-.asset-detail-edit-field span,
-.asset-detail-text-block span,
-.asset-detail-shot-head {
-  display: block;
-  color: var(--text-3);
-  font-size: 10px;
-  font-weight: 780;
-  letter-spacing: 0.04em;
-}
-.asset-detail-field strong {
-  display: block;
-  margin-top: 5px;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-0);
-  font-size: 12px;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.asset-detail-text-block {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.asset-detail-edit-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-.asset-detail-edit-grid--character,
-.asset-detail-edit-grid--scene {
-  grid-template-columns: 1fr;
-}
-.asset-detail-edit-field {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-.asset-detail-textarea {
-  min-height: 138px;
-  resize: vertical;
-}
-.asset-detail-edit-grid--character .asset-detail-textarea,
-.asset-detail-edit-grid--scene .asset-detail-textarea {
-  min-height: 164px;
-}
-.asset-detail-meta-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.asset-detail-meta-item {
-  min-width: 0;
-  padding: 9px 10px;
-  border: 1px solid var(--surface-outline);
-  border-radius: var(--radius);
-  background: var(--surface-muted);
-}
-.asset-detail-meta-item span {
-  display: block;
-  color: var(--text-3);
-  font-size: 10px;
-  font-weight: 780;
-  letter-spacing: 0.04em;
-}
-.asset-detail-meta-item strong {
-  display: block;
-  margin-top: 4px;
-  min-width: 0;
-  color: var(--text-0);
-  font-size: 12px;
-  line-height: 1.35;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.asset-detail-text-block > div,
-.asset-detail-shot-list {
-  padding: 10px;
-  border: 1px solid var(--surface-outline);
-  border-radius: var(--radius);
-  background: var(--surface-muted);
-}
-.asset-detail-text-block p {
-  margin: 5px 0 0;
-  color: var(--text-2);
-  font-size: 12px;
-  line-height: 1.55;
-}
-.asset-detail-shot-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.asset-detail-shot-items {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.asset-detail-shot-row {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-2);
-  font-size: 11px;
-}
-.asset-detail-shot-row strong {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-1);
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.asset-detail-shot-row small,
-.asset-detail-empty {
-  color: var(--text-3);
-  font-size: 11px;
-}
-.asset-detail-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--surface-outline);
-}
-.asset-detail-secondary-actions,
-.asset-detail-primary-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.asset-detail-prompt-panel {
-  min-width: 0;
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--surface-outline);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.asset-detail-prompt-head-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-.asset-detail-copy-btn {
-  gap: 5px;
-}
-.asset-detail-prompt-textarea {
-  min-height: 96px;
-  max-height: 260px;
-  overflow: auto;
-  padding: 12px 14px;
-  border: 1px solid var(--surface-outline);
-  border-radius: var(--radius);
-  background: var(--surface-muted);
-  color: var(--text-1);
-  font-size: 12px;
-  line-height: 1.65;
-  white-space: pre-wrap;
-  word-break: break-word;
-  resize: vertical;
-  width: 100%;
-}
-.asset-detail-prompt-hint {
-  margin: 0;
-  color: var(--text-3);
-  font-size: 11px;
-  line-height: 1.5;
-}
-.asset-detail-readonly-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.asset-detail-readonly {
-  min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--surface-outline);
-  border-radius: var(--radius);
-  background: var(--surface-muted);
-}
-.asset-detail-readonly span {
-  display: block;
-  color: var(--text-3);
-  font-size: 10px;
-  font-weight: 780;
-  letter-spacing: 0.04em;
-}
-.asset-detail-readonly p {
-  margin: 6px 0 0;
-  color: var(--text-1);
-  font-size: 12px;
-  line-height: 1.65;
-  white-space: pre-wrap;
-  word-break: break-word;
-  user-select: text;
-}
-.asset-detail-readonly p.dim {
-  color: var(--text-3);
-}
-
-/* Image viewer */
-.image-viewer-overlay {
-  z-index: 120;
-  padding: 28px;
-}
-.image-viewer-dialog {
-  width: min(1100px, calc(100vw - 56px));
-  max-height: calc(100vh - 56px);
-  background: var(--header-bg);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-}
-.image-viewer-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 18px;
-  border-bottom: 1px solid var(--surface-outline);
-}
-.image-viewer-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--text-1);
-  font-family: var(--font-display);
-}
-.image-viewer-body {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  overflow: auto;
-  min-height: 0;
-}
-.image-viewer-img {
-  display: block;
-  max-width: 100%;
-  max-height: calc(100vh - 140px);
-  border-radius: 18px;
-  box-shadow: var(--shadow-xl);
-  background: var(--surface-muted);
-}
-
-/* Export */
-.export-split { flex: 1; display: flex; min-height: 0; }
-.export-main { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: stretch; gap: 18px; padding: 16px 20px 24px; }
-.export-section { display: flex; flex-direction: column; min-height: 0; }
-.export-section-grow { flex: 1; }
-.export-section-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-.export-section-title { font-size: 13px; font-weight: 800; color: var(--text-0); }
-.export-merge-strip { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 4px; }
-.merge-card {
-  flex: 0 0 auto;
-  width: 260px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-  border-radius: var(--radius);
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-}
-.merge-card video {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  border-radius: 6px;
-  background: var(--media-surface);
-  display: block;
-}
-.merge-card-pending {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 12px;
-  border-radius: 6px;
-  background: var(--surface-muted);
-  color: var(--text-3);
-  font-size: 11px;
-  text-align: center;
-}
-.merge-card-pending.is-failed { color: var(--error); background: var(--error-bg); }
-.merge-card-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-3); min-width: 0; }
-.merge-card-meta .btn { margin-left: auto; }
-.merge-card.playable { cursor: pointer; }
-.merge-card.playable:hover { border-color: var(--border-strong); box-shadow: var(--shadow-card); }
-.merge-card-thumb { position: relative; }
-.merge-card-play {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  background: rgba(0,0,0,0.28);
-  color: #fff;
-  opacity: 0;
-  transition: opacity 0.15s var(--ease-out);
-  pointer-events: none;
-}
-.merge-card.playable:hover .merge-card-play { opacity: 1; }
-.merge-viewer-dialog { width: min(1080px, calc(100vw - 56px)); }
-.merge-viewer-body {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 18px;
-  min-height: 0;
-}
-.merge-viewer-video {
-  width: 100%;
-  max-height: calc(100vh - 220px);
-  border-radius: var(--radius);
-  background: #000;
-  display: block;
-}
-.export-merge-empty {
-  padding: 14px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
-  color: var(--text-3);
-  font-size: 12px;
-  text-align: center;
-}
-.export-grid {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  align-content: start;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 12px;
-}
-.exp-card { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px; border-radius: var(--radius); background: var(--surface-raised); border: 1px solid var(--border); }
-.exp-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-card); }
-.exp-card.playable { cursor: pointer; }
-.exp-card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
-.exp-check {
-  position: absolute;
-  right: 6px;
-  top: 6px;
-  width: 18px;
-  height: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  border: 1.5px solid rgba(255,255,255,0.9);
-  background: rgba(0,0,0,0.35);
-  color: #fff;
-}
-.exp-check.on { background: var(--accent); border-color: var(--accent); }
-.exp-thumb {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  border: 1px solid var(--surface-outline);
-  border-radius: 6px;
-  background: var(--media-surface);
-}
-.exp-thumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
-.exp-thumb-empty { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: var(--text-3); }
-.exp-thumb-index {
-  position: absolute;
-  left: 5px;
-  top: 5px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: rgba(0,0,0,0.56);
-  color: #fff;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 800;
-}
-.exp-thumb-duration {
-  position: absolute;
-  right: 5px;
-  bottom: 5px;
-  padding: 1px 4px;
-  border-radius: 3px;
-  background: rgba(0,0,0,0.6);
-  color: #fff;
-  font-family: var(--font-mono);
-  font-size: 9px;
-}
-/* 镜头预览：悬停浮现的居中播放钮，点击打开预览弹窗（不影响卡片勾选） */
-.exp-play {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%) scale(0.9);
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: rgba(0,0,0,0.62);
-  color: #fff;
-  opacity: 0;
-  cursor: pointer;
-  transition: opacity 0.15s, transform 0.15s, background 0.15s;
-}
-.exp-card:hover .exp-play { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-.exp-play:hover { background: var(--accent); }
-/* 导出完成手动标记按钮 */
-.export-done-btn.on {
-  background: var(--success-bg, var(--accent-bg));
-  color: var(--success, var(--accent-text));
-  border-color: transparent;
-  font-weight: 600;
-}
-.exp-row-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
-
-/* Shared */
-.dim { color: var(--text-3); }
-
-@media (max-width: 1080px) {
-  .studio-body {
-    grid-template-columns: 1fr;
-  }
-
-  .video-task-workbench.has-player {
-    grid-template-columns: var(--vleft, 208px) minmax(0, 1fr);
-  }
-
-  .video-task-side {
-    grid-template-columns: minmax(0, 1fr) var(--vright, 260px);
-  }
-
-  .video-main-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .split-layout,
-  .export-split {
-    flex-direction: column;
-  }
-
-  .sb-scene-select { max-width: none; flex: 1; }
-
-  .detail-panel {
-    min-height: 420px;
-  }
-
-  .field-grid-4 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .character-asset-grid {
-    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
-  }
-
-  .video-task-head {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .video-task-metrics {
-    width: 100%;
-    margin-left: 0;
-    justify-content: flex-start;
-  }
-
-  .video-task-row {
-    grid-template-columns: 56px minmax(0, 1fr);
-  }
-
-  .video-task-action {
-    justify-self: start;
-  }
-
-  .image-viewer-overlay {
-    padding: 16px;
-  }
-
-  .image-viewer-dialog {
-    width: calc(100vw - 32px);
-    max-height: calc(100vh - 32px);
-  }
-
-  .asset-detail-overlay {
-    padding: 16px;
-  }
-
-  .asset-detail-dialog {
-    width: calc(100vw - 32px);
-    max-height: calc(100vh - 32px);
-  }
-
-  .asset-detail-shell {
-    grid-template-columns: 1fr;
-  }
-
-  .asset-detail-preview-panel {
-    position: static;
-  }
-
-  .asset-detail-grid,
-  .asset-detail-edit-grid,
-  .asset-detail-text-block {
-    grid-template-columns: 1fr;
-  }
-
-}
-
-/* ===== 任务列表面板 ===== */
-.gen-task-row {
-  grid-template-columns: 84px minmax(0, 1fr) auto;
-  cursor: default;
-}
-.gen-task-row .video-task-preview img {
-  cursor: zoom-in;
-}
-
-/* 任务触发按钮(顶栏) */
-.task-drawer-trigger {
-  position: relative;
-}
-.task-drawer-badge {
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--action-primary-text);
-  font-size: 10px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-}
-
-/* 右侧抽屉 */
-.task-drawer-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 118;
-  display: flex;
-  justify-content: flex-end;
-  background: var(--scrim);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  animation: fadeIn 0.18s var(--ease-out);
-}
-.task-drawer {
-  width: min(560px, 100vw);
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: var(--panel-bg);
-  border-left: 1px solid var(--panel-border);
-  box-shadow: var(--shadow-xl);
-  animation: taskDrawerIn 0.22s var(--ease-out);
-}
-@keyframes taskDrawerIn {
-  from { transform: translateX(24px); opacity: 0; }
-  to { transform: translateX(0); opacity: 1; }
-}
-.task-drawer-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--surface-outline);
-}
-.task-drawer-head-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.task-drawer-metrics {
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--surface-outline);
-}
-.task-drawer-body {
-  flex: 1;
-  overflow-y: auto;
-}
-.task-drawer-empty {
-  flex: 1;
-  justify-content: center;
-}
-
-@media (max-width: 860px) {
-  .studio {
-    padding: 8px;
-    gap: 8px;
-  }
-
-  .studio-topbar-main {
-    align-items: flex-start;
-  }
-
-  .studio-topbar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .studio-topbar-side {
-    justify-content: space-between;
-  }
-
-  .sidebar {
-    max-height: 340px;
-  }
-
-  .studio-topbar-side,
-  .studio-actions {
-    flex-wrap: wrap;
-  }
-
-  .toolbar-right,
-  .export-bar {
-    flex-wrap: wrap;
-  }
-
-  .asset-grid,
-  .character-asset-grid,
-  .prod-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .character-asset-card {
-    min-height: 0;
-  }
-
-  .character-asset-overview {
-    grid-template-columns: 1fr;
-  }
-
-  .character-portrait {
-    width: auto;
-  }
-
-  .character-asset-main {
-    padding: 10px;
-  }
-
-  .character-asset-head {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .video-task-workbench {
-    grid-template-columns: 1fr;
-    overflow-y: auto;
-  }
-
-  /* 窄屏纵向堆叠后无栏间分界，隐藏拖拽分隔条 */
-  .video-col-divider { display: none; }
-
-  .video-task-inspector {
-    border-top: 1px solid var(--surface-outline);
-    border-left: 0;
-  }
-
-  .video-task-side {
-    display: flex;
-    flex-direction: column;
-    border-top: 1px solid var(--surface-outline);
-    border-left: 0;
-  }
-
-  /* 窄屏：中列改为纵向堆叠，由外层 workbench 整体滚动 */
-  .video-main-col {
-    display: flex;
-    flex-direction: column;
-    flex: none;
-  }
-
-  .video-main-scroll {
-    flex: none;
-    overflow: visible;
-  }
-
-  .video-task-side .video-task-inspector {
-    flex: none; /* 窄屏下由外层 workbench 整体滚动，检查器按内容撑开，不参与 flex 收缩 */
-    border-top: 0;
-    display: flex;
-    flex-direction: column;
-    overflow: visible;
-  }
-
-  .video-inspector-body {
-    overflow: visible;
-  }
-
-  .video-task-player {
-    flex: none; /* 禁止收缩：否则 stage 的 min-height 会使其溢出播放器并遮挡下方检查器 */
-  }
-
-  .video-player-stage {
-    flex: none;
-    max-height: 220px;
-  }
-
-  .frame-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .detail-hero {
-    grid-template-columns: 1fr;
-  }
-
-  .field-grid-2,
-  .field-grid-4 {
-    grid-template-columns: 1fr;
-  }
-
-  .frame-thumbs {
-    width: 100%;
-  }
-
-  .frame-thumb {
-    width: 100%;
-  }
-
-}
-</style>

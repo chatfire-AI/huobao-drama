@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci --no-audit --no-fund
+
+      - name: Backend Typecheck & Unit Tests
+        working-directory: backend
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Backend Production Bundle & Health Smoke Test
+        working-directory: backend
+        run: |
+          npm run bundle
+          PORT=15679 node dist/entry/server.mjs &
+          SERVER_PID=$!
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:15679/api/v1/health >/dev/null 2>&1; then
+              kill $SERVER_PID || true
+              exit 0
+            fi
+            sleep 1
+          done
+          kill $SERVER_PID || true
+          echo "Bundled server failed health check"
+          exit 1
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Frontend Structure Tests & Static Build
+        working-directory: frontend
+        run: |
+          npm test
+          npm run generate

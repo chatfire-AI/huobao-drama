@@ -32,6 +32,7 @@ const props = withDefaults(defineProps<{
   placement?: 'bottom-start' | 'bottom-end' | 'bottom'
   matchWidth?: boolean
   minWidth?: number
+  maxWidth?: number
   maxHeight?: number
   block?: boolean
 }>(), {
@@ -39,6 +40,7 @@ const props = withDefaults(defineProps<{
   placement: 'bottom-start',
   matchWidth: false,
   minWidth: 160,
+  maxWidth: 640,
   maxHeight: 320,
   block: false,
 })
@@ -48,6 +50,7 @@ const { isOpen, anchorEl, panelEl, panelStyle, placement: actualPlacement, toggl
   placement: props.placement,
   matchWidth: props.matchWidth,
   minWidth: props.minWidth,
+  maxWidth: props.maxWidth,
   maxHeight: props.maxHeight,
 })
 

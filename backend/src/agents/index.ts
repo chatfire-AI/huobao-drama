@@ -6,6 +6,7 @@
  */
 import { Agent } from '@mastra/core/agent'
 import type { RequestContext } from '@mastra/core/request-context'
+import { createAnthropic } from '@ai-sdk/anthropic'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
 import { getTextConfig, getTextProviderBaseUrl, getConfigById } from '../services/ai.js'
@@ -68,7 +69,7 @@ export const DEFAULT_PROMPTS: Record<string, { name: string; instructions: strin
 
 提取要求：
 - 只提取当前集真实出现或被明确提及、且对当前集叙事有效的角色、场景和道具
-- 角色只需要两个核心描述字段：appearance（样貌：年龄感、五官、体态、气质等，角色的性格特点要转化为外在气质与神态融入样貌描写，不要单独输出性格字段）和 styling（妆造：发型、服装、妆面、配饰等）
+- 角色包含核心字段：appearance（样貌：年龄感、五官、体态、气质等，角色的性格特点要转化为外在气质与神态融入样貌描写，不要单独输出性格字段）、styling（默认主妆造：常规发型、服装、妆面、配饰等）以及可选的 stylings（多造型变体卡数组：当角色在本集中出现明显不同于默认主妆造的新服装或状态，如晚宴礼服、战损受伤、病号服、睡衣、古装、少年态等，将新造型以 { name, styling } 追加到 stylings 中，不要覆盖已有默认 styling；普通动作或轻微衣着整理不要新建造型卡）
 - 场景只需要两个核心描述字段：prompt（场景描述：空间、陈设、年代质感、关键视觉元素等）和 lighting（场景光影：光源、色调、明暗、氛围等）
 - 道具字段：name（道具名）、type（类型：日常/武器/交通/装饰/文件等）、description（物品外貌：只描写物品本身的物理外观——材质、颜色、形状、大小、新旧程度、磨损痕迹等，不要写剧情用途，不要涉及与角色或其他事物的关联）。道具不需要输出图片提示词，最终提示词由提示词生成 Agent 后续专门生成
 - 不要遗漏任何有台词或重要动作的角色`,
@@ -92,6 +93,7 @@ export const DEFAULT_PROMPTS: Record<string, { name: string; instructions: strin
 
 每个段落需要填写以下字段：
 - character_ids：当前段落涉及的角色 ID 列表，可以为空，也可以包含多个角色；必须从 characters 中选择
+- character_stylings（可选）：若某出场角色的 stylings 列表中存在与当前段落剧情匹配的特定造型卡（如晚礼服、战损装、病号服等），传入 [{ character_id, styling_id }] 指定该镜所用造型卡；若穿默认常服则不传。注意：video_prompt 中依然统一写 @角色名，不要附加造型名后缀
 - prop_ids：当前段落出现的关键道具 ID 列表（道具在画面中被看到、使用或特写时绑定），可以为空；必须从 props 中选择
 - scene_id：若可匹配到 scenes 中已有场景，必须填写正确 scene_id；无匹配时置空
 - duration：段落总时长 8-15 秒
@@ -128,12 +130,12 @@ video_prompt 规则（硬约束）：
 
 ## 图片最终提示词
 
-用户请求会告知要为哪些角色、场景或道具生成最终提示词（附带 character_id / scene_id / prop_id）。
+用户请求会告知要为哪些角色（或角色的特定造型卡 styling_id）、场景或道具生成最终提示词（附带 character_id / styling_id / scene_id / prop_id）。
 
 工作流程：
-1. 调用 read_characters / read_scenes / read_props 读取资产信息
-2. 按对应资产的技能规范（角色三视图 / 场景固定视角 / 道具白底单品）创作最终提示词
-3. 调用 save_character_final_prompt / save_scene_final_prompt / save_prop_final_prompt 逐个保存
+1. 调用 read_characters / read_scenes / read_props 读取资产信息（含角色的 stylings 造型卡列表）
+2. 按对应资产的技能规范（角色三视图 / 场景固定视角 / 道具白底单品）创作最终提示词；若指定了 styling_id，必须严格保持角色原有的样貌（appearance）不变，仅将发型、服装、妆面与配饰替换为该造型卡的 styling
+3. 调用 save_character_final_prompt（默认主造型）/ save_character_styling_final_prompt（特定造型卡）/ save_scene_final_prompt / save_prop_final_prompt 逐个保存
 
 ## 视频提示词
 
@@ -172,7 +174,7 @@ let lastLoggedTextEndpointKey = ''
 const thinkingOffEnabled = (process.env.AI_DISABLE_THINKING ?? 'true').toLowerCase() !== 'false'
 
 function isOfficialTextHost(baseURL: string) {
-  return /api\.openai\.com|generativelanguage\.googleapis\.com/.test(baseURL)
+  return /api\.openai\.com|generativelanguage\.googleapis\.com|api\.anthropic\.com/.test(baseURL)
 }
 
 function openaiThinkingOffPatch(): Record<string, any> {
@@ -193,6 +195,8 @@ function openaiThinkingOffPatch(): Record<string, any> {
 
 function createThinkingOffFetch(providerName: string, baseURL: string): typeof fetch | undefined {
   if (!thinkingOffEnabled || isOfficialTextHost(baseURL)) return undefined
+  // Anthropic /v1/messages 默认关闭扩展思考，且不接受 OpenAI 风格字段
+  if (providerName === 'anthropic') return undefined
   const openaiPatch = openaiThinkingOffPatch()
 
   return async (input: any, init?: any) => {
@@ -200,14 +204,14 @@ function createThinkingOffFetch(providerName: string, baseURL: string): typeof f
       if (init?.body && typeof init.body === 'string') {
         const body = JSON.parse(init.body)
         if (providerName === 'gemini' && Array.isArray(body?.contents)) {
-          // Gemini 原生格式。Gemini 3 系列思考参数改名 thinkingLevel(low/high)，
+          // Gemini 原生格式。Gemini 3/4+ 系列思考参数改名 thinkingLevel(low/high)，
           // 旧参数 thinkingBudget 会被 400 拒绝("requires thinkingLevel, not thinkingBudget")；
           // 2.x 及更早仍用 thinkingBudget: 0。模型名从 URL(/models/<model>:)或 body 嗅探
           const url = String(typeof input === 'string' ? input : input?.url || '')
-          const isGemini3 = /gemini-3/i.test(url) || /gemini-3/i.test(String(body?.model || ''))
+          const isGemini3Plus = /gemini-(?:[3-9]|\d{2})/i.test(url) || /gemini-(?:[3-9]|\d{2})/i.test(String(body?.model || ''))
           body.generationConfig = {
             ...(body.generationConfig || {}),
-            thinkingConfig: isGemini3
+            thinkingConfig: isGemini3Plus
               ? { thinkingLevel: 'low' }
               : { thinkingBudget: 0, includeThoughts: false },
           }
@@ -310,12 +314,12 @@ async function getModel(fileModel: string | undefined, modelOverride?: string, t
     })
   }
 
-  // 叠加请求补丁：thinking-off（非官方端点）+ 配置温度 + 输出上限（非官方 OpenAI）
+  // 叠加请求补丁：thinking-off（非官方端点）+ 配置温度 + 输出上限（非官方 OpenAI/Anthropic）
   const thinkingOffFetch = createThinkingOffFetch(providerName, resolvedBaseURL)
   const tempFetch = temperature !== null
     ? createTemperatureFetch(providerName, temperature, thinkingOffFetch)
     : thinkingOffFetch
-  const fetchImpl = isOfficialOpenAIHost(resolvedBaseURL)
+  const fetchImpl = (isOfficialOpenAIHost(resolvedBaseURL) || providerName === 'anthropic')
     ? tempFetch
     : createMaxTokensFetch(providerName, tempFetch)
 
@@ -326,6 +330,15 @@ async function getModel(fileModel: string | undefined, modelOverride?: string, t
       fetch: fetchImpl,
     })
     return googleProvider(modelName)
+  }
+
+  if (providerName === 'anthropic') {
+    const anthropicProvider = createAnthropic({
+      apiKey: textConfig.apiKey,
+      baseURL: resolvedBaseURL,
+      fetch: fetchImpl,
+    })
+    return anthropicProvider(modelName)
   }
 
   const provider = createOpenAI({

@@ -56,6 +56,9 @@ export const episodeAPI = {
   extractStatus: (id: number) => api.get(`/episodes/${id}/extract-status`),
   generateVideoPrompts: (id: number, model?: string, configId?: number, storyboardIds?: number[]) => api.post(`/episodes/${id}/generate-video-prompts`, { model: model || undefined, config_id: configId || undefined, storyboard_ids: storyboardIds?.length ? storyboardIds : undefined }),
   videoPromptsStatus: (id: number) => api.get(`/episodes/${id}/video-prompts-status`),
+  snapshots: (id: number, type?: 'script' | 'storyboards') => api.get<any[]>(`/episodes/${id}/snapshots${type ? `?type=${type}` : ''}`),
+  createSnapshot: (id: number, type: 'script' | 'storyboards', label?: string) => api.post(`/episodes/${id}/snapshots`, { type, label }),
+  restoreSnapshot: (id: number, snapshotId: number) => api.post(`/episodes/${id}/snapshots/${snapshotId}/restore`),
 }
 
 export const storyboardAPI = {
@@ -72,7 +75,14 @@ export const characterAPI = {
   del: (id: number) => api.del(`/characters/${id}`),
   generatePrompt: (id: number, episodeId: number, force = false, textModel?: string, textConfigId?: number) => api.post(`/characters/${id}/generate-prompt`, { episode_id: episodeId, force, text_model: textModel || undefined, text_config_id: textConfigId || undefined }),
   generateImage: (id: number, episodeId: number, model?: string, configId?: number, textModel?: string, textConfigId?: number) => api.post(`/characters/${id}/generate-image`, { episode_id: episodeId, model: model || undefined, config_id: configId || undefined, text_model: textModel || undefined, text_config_id: textConfigId || undefined }),
-  batchImages: (ids: number[], episodeId: number, model?: string, configId?: number, textModel?: string, textConfigId?: number) => api.post('/characters/batch-generate-images', { character_ids: ids, episode_id: episodeId, model: model || undefined, config_id: configId || undefined, text_model: textModel || undefined, text_config_id: textConfigId || undefined }),
+  batchImages: (ids: number[], episodeId: number, model?: string, configId?: number, textModel?: string, textConfigId?: number, includeStylings = true) => api.post('/characters/batch-generate-images', { character_ids: ids, include_stylings: includeStylings, episode_id: episodeId, model: model || undefined, config_id: configId || undefined, text_model: textModel || undefined, text_config_id: textConfigId || undefined }),
+  // 角色造型卡（Character Styling Cards）
+  stylings: (charId: number) => api.get<any[]>(`/characters/${charId}/stylings`),
+  createStyling: (charId: number, data: { name: string; styling?: string; final_prompt?: string }) => api.post(`/characters/${charId}/stylings`, data),
+  updateStyling: (charId: number, stylingId: number, data: any) => api.put(`/characters/${charId}/stylings/${stylingId}`, data),
+  delStyling: (charId: number, stylingId: number) => api.del(`/characters/${charId}/stylings/${stylingId}`),
+  generateStylingPrompt: (charId: number, stylingId: number, episodeId: number, force = false, textModel?: string, textConfigId?: number) => api.post(`/characters/${charId}/stylings/${stylingId}/generate-prompt`, { episode_id: episodeId, force, text_model: textModel || undefined, text_config_id: textConfigId || undefined }),
+  generateStylingImage: (charId: number, stylingId: number, episodeId: number, model?: string, configId?: number, textModel?: string, textConfigId?: number) => api.post(`/characters/${charId}/stylings/${stylingId}/generate-image`, { episode_id: episodeId, model: model || undefined, config_id: configId || undefined, text_model: textModel || undefined, text_config_id: textConfigId || undefined }),
 }
 
 export interface CharacterVoice {
@@ -133,9 +143,24 @@ export const uploadAPI = {
   audio: (f: File) => uploadReq<{ url: string; path: string }>('/upload/audio', f),
 }
 export const mergeAPI = {
-  merge: (epId: number, storyboardIds?: number[]) => api.post(`/merge/episodes/${epId}/merge`, storyboardIds?.length ? { storyboard_ids: storyboardIds } : {}),
+  merge: (epId: number, storyboardIds?: number[], burnSubtitles = false) => {
+    const payload: Record<string, any> = {}
+    if (storyboardIds?.length) payload.storyboard_ids = storyboardIds
+    if (burnSubtitles) payload.burn_subtitles = true
+    return api.post(`/merge/episodes/${epId}/merge`, payload)
+  },
   status: (epId: number) => api.get(`/merge/episodes/${epId}/merge`),
   list: (epId: number) => api.get<any[]>(`/merge/episodes/${epId}/merges`),
+  subtitlesUrl: (epId: number, format: 'srt' | 'ass' = 'srt', storyboardIds?: number[]) => {
+    const q = new URLSearchParams({ format })
+    if (storyboardIds?.length) q.set('storyboard_ids', storyboardIds.join(','))
+    return `${BASE}/merge/episodes/${epId}/subtitles?${q.toString()}`
+  },
+  jianyingDraftUrl: (epId: number, storyboardIds?: number[]) => {
+    const q = new URLSearchParams()
+    if (storyboardIds?.length) q.set('storyboard_ids', storyboardIds.join(','))
+    return `${BASE}/merge/episodes/${epId}/jianying-draft${q.size ? `?${q.toString()}` : ''}`
+  },
 }
 export const aiConfigAPI = {
   list: (t?: string) => api.get(`/ai-configs${t ? `?service_type=${t}` : ''}`),
@@ -143,6 +168,7 @@ export const aiConfigAPI = {
   update: (id: number, d: any) => api.put(`/ai-configs/${id}`, d),
   del: (id: number) => api.del(`/ai-configs/${id}`),
   test: (d: any) => api.post('/ai-configs/test', d),
+  firemuxPricing: (baseUrl?: string) => api.get(`/ai-configs/firemux-pricing${baseUrl ? `?base_url=${encodeURIComponent(baseUrl)}` : ''}`),
 }
 
 // lang 缺省/为 zh 时读写基础版（不带 query，保持原请求形态）
@@ -172,6 +198,17 @@ export const stylePresetAPI = {
 
 export const storageAPI = {
   info: () => api.get('/storage'),
+  orphans: (keepDays = 7) => api.get<{ total_files: number; total_bytes: number; by_bucket: Record<string, { files: number; bytes: number }> }>(`/storage/orphans?keep_days=${keepDays}`),
+  gc: (keepDays = 7) => api.post<{ deleted_files: number; freed_bytes: number; usage: any }>('/storage/gc', { keep_days: keepDays }),
+  getRelay: () => api.get<any>('/storage/relay'),
+  saveRelay: (data: any) => api.put<any>('/storage/relay', data),
+  testRelay: (data?: any) => api.post<{ ok: boolean; message: string }>('/storage/relay/test', data || {}),
+}
+
+export const authAPI = {
+  status: () => api.get<{ required: boolean; authenticated: boolean }>('/auth/status'),
+  login: (token: string) => api.post<{ required: boolean; authenticated: boolean }>('/auth/login', { token }),
+  logout: () => api.post('/auth/logout'),
 }
 
 export const settingsAPI = {

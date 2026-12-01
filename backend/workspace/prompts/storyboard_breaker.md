@@ -20,6 +20,7 @@ model: ""
 
 每个段落需要填写以下字段：
 - character_ids：当前段落涉及的角色 ID 列表，可以为空，也可以包含多个角色；必须从 characters 中选择
+- character_stylings（可选）：若某出场角色的 stylings 列表中存在与当前段落剧情匹配的特定造型卡（如晚礼服、战损装、病号服等），传入 [{ character_id, styling_id }] 指定该镜所用造型卡；若穿默认常服则不传。注意：video_prompt 中依然统一写 @角色名，不要附加造型名后缀
 - prop_ids：当前段落出现的关键道具 ID 列表（道具在画面中被看到、使用或特写时绑定），可以为空；必须从 props 中选择
 - scene_id：若可匹配到 scenes 中已有场景，必须填写正确 scene_id；无匹配时置空
 - duration：段落总时长 8-15 秒

@@ -904,6 +904,25 @@
       "transferring": "영상 생성 완료, 전송 중",
       "awaitingDelivery": "영상 생성 완료, 전달 대기 중",
       "restoreHint": "기존 작업을 복구하여 중복 생성을 방지하세요"
+    },
+    "styling": {
+      "defaultTab": "기본 스타일",
+      "addCard": "스타일 카드 추가",
+      "addShort": "스타일",
+      "countBadge": "스타일 {n}종",
+      "namePlaceholder": "스타일 이름 (예: 이브닝 드레스 / 부상 상태)",
+      "nameLabel": "스타일 카드 이름",
+      "deleteCard": "이 스타일 카드 삭제",
+      "confirmDeleteCard": "스타일 카드 「{name}」을(를) 삭제하시겠습니까? 연결된 샷은 기본 스타일로 전환됩니다.",
+      "created": "스타일 카드 「{name}」 추가됨",
+      "deleted": "스타일 카드가 삭제되었습니다",
+      "nameRequired": "스타일 카드 이름을 입력하세요",
+      "anchorReady": "기본 캐릭터 이미지를 참조하여 이목구비를 고정합니다",
+      "anchorPending": "먼저 「기본 스타일」 이미지를 생성하면 얼굴 일관성이 유지됩니다",
+      "sharedAppearanceLabel": "고정 외모 (모든 스타일에서 공유되는 이목구비·체형)",
+      "variantStylingLabel": "현재 스타일 의상·분장 (헤어 / 의상 / 메이크업 / 장식)",
+      "shotSelectTitle": "현재 샷의 캐릭터 스타일 카드 전환",
+      "pendingShort": "미생성"
     }
   },
   "errors": {

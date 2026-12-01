@@ -1,12 +1,14 @@
 <template>
-  <AppMenu v-model:open="open" placement="bottom-end" :min-width="140">
+  <AppMenu v-model:open="open" placement="bottom-end" :min-width="156">
     <template #trigger>
       <button
         type="button"
         class="locale-trigger"
+        :class="{ open }"
         :aria-label="t('components.localeSwitcher.label')"
+        :title="t('components.localeSwitcher.label')"
       >
-        <Languages :size="15" :stroke-width="1.8" />
+        <Languages :size="14" :stroke-width="1.8" />
         <span class="locale-current">{{ currentLabel }}</span>
       </button>
     </template>
@@ -16,7 +18,9 @@
       :key="l.value"
       :selected="l.value === locale"
       @click="select(l.value)"
-    >{{ l.label }}</AppMenuItem>
+    >
+      <span class="locale-item-name">{{ l.label }}</span>
+    </AppMenuItem>
   </AppMenu>
 </template>
 
@@ -28,13 +32,11 @@ import { UI_LOCALES } from '~/composables/i18n'
 import { confirmUnifiedLanguage } from '~/composables/useUnifiedLanguage'
 
 const { t, locale } = useI18n()
-
 const open = ref(false)
 
 const currentLabel = computed(() => UI_LOCALES.find(l => l.value === locale.value)?.label || locale.value)
 
 function select(l) {
-  // UI 语言 = AI 内容语言：确认弹窗 → 统一切换 → 刷新界面
   void confirmUnifiedLanguage(l)
   open.value = false
 }
@@ -42,20 +44,38 @@ function select(l) {
 
 <style scoped>
 .locale-trigger {
-  display: flex; align-items: center; gap: 6px;
-  min-height: 32px;
-  padding: 0 12px;
-  border: none; border-radius: var(--radius-pill);
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   background: transparent;
-  font-size: 13px; font-weight: 600;
-  color: var(--text-2); cursor: pointer;
-  transition: all 0.18s var(--ease-out);
+  color: var(--text-2);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s var(--ease-out);
   line-height: 1;
 }
-.locale-trigger:hover { color: var(--text-0); background: var(--bg-hover); }
+.locale-trigger:hover,
+.locale-trigger.open {
+  color: var(--text-0);
+  background: var(--bg-hover);
+  border-color: var(--border);
+}
 .locale-trigger:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3.5px var(--button-focus);
+  box-shadow: 0 0 0 2.5px var(--button-focus);
 }
-.locale-current { max-width: 88px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.locale-current {
+  max-width: 88px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.locale-item-name { flex: 1; }
 </style>

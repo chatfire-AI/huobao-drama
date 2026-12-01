@@ -23,12 +23,18 @@ import props from './routes/props.js'
 import settings from './routes/settings.js'
 import storage from './routes/storage.js'
 import serverUpdate from './routes/serverUpdate.js'
+import auth from './routes/auth.js'
+import { apiAuthMiddleware, staticAuthMiddleware } from './middleware/auth.js'
 import { requestLogger, errorHandler } from './middleware/logger.js'
 import { resumeInterruptedTasks } from './services/generation.js'
 import { DATA_ROOT } from './utils/paths.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const projectRoot = path.resolve(__dirname, '../..')
+// 兼容 tsx src/index.ts（上两级）与 node dist/entry/server.mjs（上三级）两种运行深度
+const candidateTwoUp = path.resolve(__dirname, '../..')
+const projectRoot = path.basename(candidateTwoUp) === 'backend'
+  ? path.resolve(__dirname, '../../..')
+  : candidateTwoUp
 
 const app = new Hono()
 
@@ -49,6 +55,8 @@ app.get('/api/v1/health', (c) => c.json({
 
 // API routes
 const api = new Hono()
+api.use('*', apiAuthMiddleware)
+api.route('/auth', auth)
 api.route('/dramas', dramas)
 api.route('/episodes', episodes)
 api.route('/storyboards', storyboards)
@@ -72,6 +80,7 @@ app.route('/api/v1', api)
 
 // Serve static files (storage)
 // 生成的图片/视频按 uuid 命名、内容不变，标记为 immutable 让浏览器长缓存
+app.use('/static/*', staticAuthMiddleware)
 app.use('/static/*', async (c, next) => {
   await next()
   if (c.res.ok) c.header('Cache-Control', 'public, max-age=31536000, immutable')

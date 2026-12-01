@@ -904,6 +904,25 @@
       "transferring": "视频已生成，转存中",
       "awaitingDelivery": "视频已生成，等待交付",
       "restoreHint": "恢复已有任务，避免重复生成"
+    },
+    "styling": {
+      "defaultTab": "默认造型",
+      "addCard": "新增造型卡",
+      "addShort": "造型",
+      "countBadge": "{n} 套造型",
+      "namePlaceholder": "输入造型名称（如：晚礼服 / 战损装）",
+      "nameLabel": "造型卡名称",
+      "deleteCard": "删除此造型卡",
+      "confirmDeleteCard": "确定删除造型卡「{name}」吗？已绑定该造型的分镜将自动回退至默认造型。",
+      "created": "已新增造型卡「{name}」",
+      "deleted": "造型卡已删除",
+      "nameRequired": "请填写造型卡名称",
+      "anchorReady": "已锁定默认主形象五官（生图自动垫图保持同一张脸）",
+      "anchorPending": "建议先生成「默认造型」主形象，以便新造型自动垫图锁脸",
+      "sharedAppearanceLabel": "固定样貌（跨造型共用五官与体态）",
+      "variantStylingLabel": "当前造型妆造（发型 / 服装 / 妆面 / 配饰）",
+      "shotSelectTitle": "切换当前分镜使用的角色造型卡",
+      "pendingShort": "待生图"
     }
   },
   "errors": {

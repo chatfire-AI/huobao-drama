@@ -6,11 +6,13 @@ import { createTool } from '@mastra/core/tools'
 import type { ToolExecutionContext } from '@mastra/core/tools'
 import { z } from 'zod'
 import { db, getInsertId, schema } from '../../db/index.js'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { now } from '../../utils/response.js'
 import { logTaskProgress, logTaskSuccess } from '../../utils/task-logger.js'
 import { getDramaId, getEpisodeId } from '../context.js'
 import { resolveVoiceMentions } from '../../services/character-voice-references.js'
+import { captureStoryboardsSnapshot } from '../../services/snapshots.js'
+import { getStylingsByCharacterIds } from '../../services/character-stylings.js'
 
 async function validateVideoPromptVoices(prompt: string | undefined, dramaId: number, characterIds: number[] = []) {
   if (!prompt?.includes('#')) return
@@ -20,18 +22,51 @@ async function validateVideoPromptVoices(prompt: string | undefined, dramaId: nu
   resolveVoiceMentions(prompt, characters.map(c => ({ ...c, bound: characterIds.includes(c.id) })))
 }
 
-async function syncStoryboardCharacters(storyboardId: number, characterIds: number[]) {
+async function syncStoryboardCharacters(
+  storyboardId: number,
+  characterIds: number[],
+  characterStylings?: { character_id: number; styling_id: number }[],
+) {
+  const existingLinks = await db.select().from(schema.storyboardCharacters)
+    .where(eq(schema.storyboardCharacters.storyboardId, storyboardId))
+  const stylingMap = new Map<number, number | null>()
+  if (characterStylings === undefined) {
+    for (const link of existingLinks) {
+      if (link.stylingId != null) stylingMap.set(link.characterId, link.stylingId)
+    }
+  } else {
+    for (const item of characterStylings) {
+      if (item && Number.isInteger(item.character_id) && Number.isInteger(item.styling_id) && item.styling_id > 0) {
+        stylingMap.set(item.character_id, item.styling_id)
+      }
+    }
+  }
+
   await db.delete(schema.storyboardCharacters)
     .where(eq(schema.storyboardCharacters.storyboardId, storyboardId))
-
 
   const uniqueIds = [...new Set(characterIds.filter(Boolean))]
   if (!uniqueIds.length) return
 
+  const validStylingByChar = new Map<number, Set<number>>()
+  if (stylingMap.size) {
+    const rows = await db.select({ id: schema.characterStylings.id, characterId: schema.characterStylings.characterId })
+      .from(schema.characterStylings)
+      .where(and(inArray(schema.characterStylings.characterId, uniqueIds), isNull(schema.characterStylings.deletedAt)))
+    for (const r of rows) {
+      const s = validStylingByChar.get(r.characterId) || new Set<number>()
+      s.add(r.id)
+      validStylingByChar.set(r.characterId, s)
+    }
+  }
+
   for (const characterId of uniqueIds) {
+    const candidateSid = stylingMap.get(characterId) ?? null
+    const validSid = candidateSid && validStylingByChar.get(characterId)?.has(candidateSid) ? candidateSid : null
     await db.insert(schema.storyboardCharacters).values({
       storyboardId,
       characterId,
+      stylingId: validSid,
     })
   }
 }
@@ -147,9 +182,12 @@ const readStoryboardContext = createTool({
     const existingStoryboards = await db.select().from(schema.storyboards)
       .where(eq(schema.storyboards.episodeId, episodeId))
 
-    const characters = chars
+    const visibleCharRows = chars
       .filter(c => !c.deletedAt)
       .filter(c => !linkedCharacterIds.size || linkedCharacterIds.has(c.id))
+    const stylingsMap = await getStylingsByCharacterIds(visibleCharRows.map(c => c.id))
+
+    const characters = visibleCharRows
       .map(c => ({
         id: c.id,
         name: c.name,
@@ -157,6 +195,12 @@ const readStoryboardContext = createTool({
         description: c.description || '',
         appearance: c.appearance || '',
         styling: c.styling || '',
+        stylings: (stylingsMap.get(c.id) || []).map(s => ({
+          id: s.id,
+          name: s.name,
+          styling: s.styling || '',
+          image_url: s.imageUrl || '',
+        })),
         image_url: c.imageUrl || '',
         reference_images: c.referenceImages || '',
         has_voice: Boolean(c.voiceAudioUrl?.trim()),
@@ -200,6 +244,9 @@ const readStoryboardContext = createTool({
           title: sb.title || '',
           scene_id: sb.sceneId,
           character_ids: links.map(link => link.characterId),
+          character_stylings: links
+            .filter(link => link.stylingId != null)
+            .map(link => ({ character_id: link.characterId, styling_id: link.stylingId! })),
           available_voice_references: characters
             .filter(c => c.has_voice && links.some(link => link.characterId === c.id))
             .map(c => ({ character_id: c.id, name: c.name, voice_reference: c.voice_reference })),
@@ -256,6 +303,10 @@ const storyboardFields = z.object({
   duration: z.number().optional(),
   scene_id: z.number().nullable().optional(),
   character_ids: z.array(z.number()).optional(),
+  character_stylings: z.array(z.object({
+    character_id: z.number(),
+    styling_id: z.number(),
+  })).optional().describe('可选：当本分镜中某已绑定角色穿戴非默认造型卡时，指定 [{ character_id, styling_id }]；使用默认主造型时不传'),
   prop_ids: z.array(z.number()).optional(),
 })
 
@@ -283,6 +334,7 @@ const saveStoryboards = createTool({
       await validateVideoPromptVoices(sb.video_prompt, dramaId, sb.character_ids)
     }
     if (replace_existing === true) {
+      await captureStoryboardsSnapshot(episodeId, 'AI 重拆整集分镜前自动备份')
       const existingStoryboardRows = await db.select().from(schema.storyboards)
         .where(eq(schema.storyboards.episodeId, episodeId))
       for (const storyboardId of existingStoryboardRows.map(sb => sb.id)) {
@@ -316,7 +368,7 @@ const saveStoryboards = createTool({
           sceneId: sb.scene_id, duration: sb.duration || 10,
           updatedAt: ts,
         }).where(eq(schema.storyboards.id, existingId))
-        await syncStoryboardCharacters(existingId, sb.character_ids || [])
+        await syncStoryboardCharacters(existingId, sb.character_ids || [], sb.character_stylings)
         await syncStoryboardProps(existingId, sb.prop_ids || [])
       } else {
         const res = await db.insert(schema.storyboards).values({
@@ -334,7 +386,7 @@ const saveStoryboards = createTool({
         })
         const newId = getInsertId(res)
         shotToId.set(sb.shot_number, newId)
-        await syncStoryboardCharacters(newId, sb.character_ids || [])
+        await syncStoryboardCharacters(newId, sb.character_ids || [], sb.character_stylings)
         await syncStoryboardProps(newId, sb.prop_ids || [])
       }
     }
@@ -379,6 +431,10 @@ const updateStoryboard = createTool({
     description: z.string().optional(),
     scene_id: z.number().nullable().optional(),
     character_ids: z.array(z.number()).optional(),
+    character_stylings: z.array(z.object({
+      character_id: z.number(),
+      styling_id: z.number(),
+    })).optional(),
     prop_ids: z.array(z.number()).optional(),
     duration: z.number().optional(),
   }),
@@ -442,7 +498,9 @@ const updateStoryboard = createTool({
     if ('scene_id' in fields) updates.sceneId = fields.scene_id
     if ('duration' in fields) updates.duration = fields.duration
     await db.update(schema.storyboards).set(updates).where(eq(schema.storyboards.id, storyboard_id))
-    if ('character_ids' in fields) await syncStoryboardCharacters(storyboard_id, fields.character_ids || [])
+    if ('character_ids' in fields || 'character_stylings' in fields) {
+      await syncStoryboardCharacters(storyboard_id, currentCharacterIds || [], fields.character_stylings)
+    }
     if ('prop_ids' in fields) await syncStoryboardProps(storyboard_id, fields.prop_ids || [])
     logTaskSuccess('StoryboardTool', 'update-complete', {
       episodeId,

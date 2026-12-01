@@ -88,7 +88,7 @@ export class MiniMaxVideoAdapter implements VideoProviderAdapter {
       model,
       content,
       duration: this.normalizeDuration(record.duration),
-      resolution: this.normalizeResolution(record.resolution),
+      resolution: this.normalizeResolution(record.resolution, model),
     }
 
     // 图生视频（有首帧）ratio 恒为 adaptive，省略；文生视频 ratio 必填
@@ -163,9 +163,17 @@ export class MiniMaxVideoAdapter implements VideoProviderAdapter {
     return Math.min(15, Math.max(4, parsed))
   }
 
-  /** MiniMax 仅 768P / 2K 两档；项目侧 480p/720p 统一归到 768P，1080p/2K 归到 2K */
-  private normalizeResolution(resolution?: string | null): string {
+  /**
+   * 分辨率档位映射：
+   * - MiniMax-H3-Max / Highspeed / Lite 支持 480P / 768P（不支持 2K），1080p/2K 收敛到 768P
+   * - 标准 MiniMax-H3 支持 768P / 2K，480p/720p 统一归到 768P，1080p/2K 归到 2K
+   */
+  private normalizeResolution(resolution?: string | null, model = DEFAULT_MODEL): string {
     const r = (resolution || '').toLowerCase()
+    const isH3Variant480_768 = /^minimax-h3-(max|highspeed|lite)/i.test(model)
+    if (isH3Variant480_768) {
+      return r === '480p' ? '480P' : '768P'
+    }
     if (r === '2k' || r === '1080p') return '2K'
     return '768P'
   }

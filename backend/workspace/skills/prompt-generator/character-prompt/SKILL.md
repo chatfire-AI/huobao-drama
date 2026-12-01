@@ -52,4 +52,6 @@ description: 角色最终提示词规范 — 正脸特写 + 三视图（characte
 
 ## 保存
 
-调用 `save_character_final_prompt`：prompt 参数不含风格词，**项目视觉风格由工具自动注入到最终提示词的最前方**。
+- 若为用户指定的角色默认主造型（仅给 `character_id`），调用 `save_character_final_prompt`
+- 若为用户指定的特定角色造型卡（附带 `styling_id`），保持角色原 `appearance` 五官体态完全不变、套用该造型卡的 `styling` 妆造，调用 `save_character_styling_final_prompt(styling_id, prompt)`
+- prompt 参数均不含风格词，**项目视觉风格由工具自动注入到最终提示词的最前方**。

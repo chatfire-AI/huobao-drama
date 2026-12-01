@@ -16,6 +16,8 @@ export interface AIConfig {
   model: string
   /** 采样温度，null 表示不设置（跟随服务商默认）。存于 ai_service_configs.settings JSON */
   temperature?: number | null
+  /** 单通道最大并发任务数（可选，存于 settings JSON 的 max_concurrency） */
+  maxConcurrency?: number | null
 }
 
 /** 从 settings JSON 解析 temperature；非法值一律视为未设置 */
@@ -29,8 +31,21 @@ export function parseConfigTemperature(settingsRaw: string | null | undefined): 
   }
 }
 
+/** 从 settings JSON 解析 max_concurrency；合法区间 1~50 */
+export function parseConfigMaxConcurrency(settingsRaw: string | null | undefined): number | null {
+  if (!settingsRaw) return null
+  try {
+    const parsed = JSON.parse(settingsRaw)
+    const raw = parsed?.max_concurrency ?? parsed?.maxConcurrency
+    const n = Number(raw)
+    return Number.isInteger(n) && n >= 1 && n <= 50 ? n : null
+  } catch {
+    return null
+  }
+}
+
 export const officialProviders: Record<ServiceType, readonly string[]> = {
-  text: ['openai', 'gemini', 'volcengine'],
+  text: ['openai', 'gemini', 'anthropic', 'volcengine'],
   image: ['openai', 'gemini', 'volcengine'],
   video: ['volcengine', 'minimax', 'aliyun'],
 }
@@ -43,7 +58,7 @@ export function isOfficialProvider(serviceType?: string | null, provider?: strin
 export function getTextProviderBaseUrl(config: AIConfig) {
   const provider = config.provider.toLowerCase()
 
-  if (provider === 'openai') {
+  if (provider === 'openai' || provider === 'anthropic') {
     return joinProviderUrl(config.baseUrl, '/v1', '')
   }
 
@@ -94,6 +109,7 @@ export async function getActiveConfig(serviceType: ServiceType): Promise<AIConfi
     apiKey: active.apiKey,
     model: models[0] || '',
     temperature: parseConfigTemperature(active.settings),
+    maxConcurrency: parseConfigMaxConcurrency(active.settings),
   }
 }
 
@@ -148,5 +164,6 @@ export async function getConfigById(id: number): Promise<AIConfig | null> {
     apiKey: row.apiKey,
     model: models[0] || '',
     temperature: parseConfigTemperature(row.settings),
+    maxConcurrency: parseConfigMaxConcurrency(row.settings),
   }
 }

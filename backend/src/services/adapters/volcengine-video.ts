@@ -1,9 +1,9 @@
 /**
- * 火山引擎 Seedance 2.0 视频生成 Adapter
+ * 火山引擎 Seedance 2.0 / 2.5 视频生成 Adapter
  * 端点: /api/v3/contents/generations/tasks (注意 /api/v3 前缀)
  * 响应: { id: "task-xxx" } -> 轮询获取状态
  *
- * 仅支持 Doubao Seedance 2.0+ 系列模型，生成模式只保留多模态参考:
+ * 支持 Doubao Seedance 2.0 / 2.5 系列模型，生成模式统一使用多模态参考:
  * - reference   多模态参考（≤9 reference_image + ≤3 reference_video + ≤3 reference_audio + 可选文本）
  *   有参考音频时至少包含 1 个参考图片或视频
  */
@@ -17,9 +17,17 @@ import type {
 } from './types'
 import { joinProviderUrl } from './url'
 
-/** 仅支持 Seedance 2.0+ 系列（前缀匹配，兼容未来 2.0.x 变体） */
-const SEEDANCE2_MODEL_PREFIX = 'doubao-seedance-2-0'
-const DEFAULT_MODEL = 'doubao-seedance-2-0-mini-260615'
+/** 支持 Seedance 2.0 与 2.5 系列（前缀匹配，兼容后续日期变体） */
+const SEEDANCE2_MODEL_PREFIXES = ['doubao-seedance-2-0', 'doubao-seedance-2-5'] as const
+const DEFAULT_MODEL = 'doubao-seedance-2-5-flash-261115'
+
+function isSupportedSeedanceModel(model: string): boolean {
+  return SEEDANCE2_MODEL_PREFIXES.some(prefix => model.startsWith(prefix))
+}
+
+function isSeedance25Model(model: string): boolean {
+  return model.startsWith('doubao-seedance-2-5')
+}
 
 /** 多模态参考素材上限：图片 9、视频 3、音频 3 */
 const REF_LIMITS = { images: 9, videos: 3, audios: 3 } as const
@@ -39,9 +47,10 @@ export class VolcEngineVideoAdapter implements VideoProviderAdapter {
 
   buildGenerateRequest(config: AIConfig, record: VideoGenerationRecord): ProviderRequest {
     const model = record.model || config.model || DEFAULT_MODEL
-    if (!model.startsWith(SEEDANCE2_MODEL_PREFIX)) {
-      throw new Error(`仅支持 Seedance 2.0 系列模型（${SEEDANCE2_MODEL_PREFIX}-*），当前: ${model}`)
+    if (!isSupportedSeedanceModel(model)) {
+      throw new Error(`仅支持 Seedance 2.0 / 2.5 系列模型（doubao-seedance-2-0-* / doubao-seedance-2-5-*），当前: ${model}`)
     }
+    const is25 = isSeedance25Model(model)
 
     const prompt = (record.prompt || '').trim()
     const refImages = parseUrlArray(record.referenceImageUrls)
@@ -75,9 +84,8 @@ export class VolcEngineVideoAdapter implements VideoProviderAdapter {
       content,
       generate_audio: record.generateAudio !== 0 && record.generateAudio !== false,
       ratio: record.aspectRatio || 'adaptive',
-      duration: this.normalizeDuration(record.duration),
-      // Seedance 2.0 仅 480p/720p 两档，1080p 收敛到 720p
-      resolution: record.resolution === '480p' ? '480p' : '720p',
+      duration: this.normalizeDuration(record.duration, is25),
+      resolution: this.normalizeResolution(record.resolution, is25),
       watermark: false,
     }
 
@@ -119,9 +127,13 @@ export class VolcEngineVideoAdapter implements VideoProviderAdapter {
     const status = result.status
     if (status === 'succeeded') {
       const videoUrl = result.video_url || result.content?.video_url || result.data?.video_url
+      const duration = typeof result.duration === 'number'
+        ? result.duration
+        : (typeof result.content?.duration === 'number' ? result.content.duration : undefined)
       return {
         status: 'completed',
         videoUrl,
+        duration,
       }
     }
     if (status === 'failed') {
@@ -138,10 +150,19 @@ export class VolcEngineVideoAdapter implements VideoProviderAdapter {
     return result.video_url || result.content?.video_url || result.data?.video_url || null
   }
 
-  private normalizeDuration(duration?: number | null): number {
+  private normalizeDuration(duration?: number | null, isSeedance25 = false): number {
     const parsed = Math.round(Number(duration || 5))
     if (!Number.isFinite(parsed)) return 5
-    // Seedance 2.0 支持 4-15 秒
-    return Math.min(15, Math.max(4, parsed))
+    // Seedance 2.5 支持 4-30 秒；Seedance 2.0 支持 4-15 秒
+    const maxSec = isSeedance25 ? 30 : 15
+    return Math.min(maxSec, Math.max(4, parsed))
+  }
+
+  private normalizeResolution(resolution?: string | null, isSeedance25 = false): string {
+    const r = (resolution || '').toLowerCase()
+    if (r === '480p') return '480p'
+    if (isSeedance25 && r === '1080p') return '1080p'
+    // Seedance 2.0 仅 480p/720p 两档，1080p 收敛到 720p
+    return '720p'
   }
 }

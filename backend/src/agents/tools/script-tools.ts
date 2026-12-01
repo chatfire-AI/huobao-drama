@@ -9,6 +9,7 @@ import { eq } from 'drizzle-orm'
 import { now } from '../../utils/response.js'
 import { getEpisodeId } from '../context.js'
 import { getBannedWords, applyBannedWords } from '../../services/app-settings.js'
+import { captureScriptSnapshot } from '../../services/snapshots.js'
 
 /** 屏蔽词规则（随读取工具一起返回给改写 Agent）；没有配置时不返回 */
 function bannedWordsPayload() {
@@ -85,6 +86,7 @@ const saveScript = createTool({
         error: `剧本中仍包含屏蔽词：${checked.remaining.join('、')}。请把这些词换成不含它们的说法（保持剧情不变）后重新调用 save_script。`,
       }
     }
+    await captureScriptSnapshot(episodeId, 'AI 改写前自动备份')
     await db.update(schema.episodes)
       .set({ scriptContent: checked.text, updatedAt: now() })
       .where(eq(schema.episodes.id, episodeId))

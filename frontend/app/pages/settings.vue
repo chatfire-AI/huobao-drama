@@ -103,20 +103,19 @@
             <h2 class="settings-title">{{ t('settings.ai.title') }}</h2>
             <p class="settings-desc">{{ t('settings.ai.desc') }}</p>
           </div>
+
+          <!-- Compact Firemux Quick Setup Card (Preset Matrix Collapsed by Default) -->
           <section class="card quick-card">
             <div class="quick-card-head">
               <div class="setup-title">{{ t('settings.ai.quickTitle') }}</div>
               <span class="tag tag-accent">{{ t('settings.ai.recommended') }}</span>
-            </div>
-            <p class="setup-desc">
-              {{ t('settings.ai.quickDesc') }}
-              <a class="huobao-site-link" :href="huobaoSiteUrl" target="_blank" rel="noopener noreferrer">
+              <a class="huobao-site-link ml-auto" :href="huobaoSiteUrl" target="_blank" rel="noopener noreferrer">
                 {{ t('settings.ai.getKey') }}
                 <ExternalLink :size="12" :stroke-width="1.8" />
               </a>
-            </p>
+            </div>
             <div class="huobao-quick-row">
-              <input v-model="huobaoApiKey" class="input" type="password" placeholder="Huobao API Key" />
+              <input v-model="huobaoApiKey" class="input" type="password" :placeholder="existingFiremuxDonor ? '留空将沿用现有 Firemux Key 同步模型，或输入新 Key 替换' : 'Huobao API Key'" />
               <div class="lang-picker">
                 <button
                   type="button"
@@ -132,44 +131,75 @@
               <button class="btn btn-primary" :disabled="huobaoSaving" @click="applyHuobaoQuickConfig">
                 <Loader2 v-if="huobaoSaving" :size="13" class="animate-spin" />
                 <Sparkles v-else :size="13" />
-                {{ t('settings.ai.applyQuick') }}
+                {{ !huobaoApiKey.trim() && existingFiremuxDonor ? (locale.startsWith('zh') ? '同步最新模型' : 'Sync Latest Models') : t('settings.ai.applyQuick') }}
               </button>
             </div>
-            <div class="huobao-quick-models">
-              <div v-for="q in huobaoQuickConfigs" :key="q.name" class="hqm-row">
-                <span class="hqm-label">{{ serviceMeta[q.service_type].label }}</span>
-                <span class="hqm-provider">
-                  <img v-if="providerIconUrl(q.provider)" :src="providerIconUrl(q.provider)" class="hqm-provider-icon" alt="" />
-                  {{ q.provider }}
-                </span>
-                <span class="hqm-models mono">
-                  <span v-for="(m, i) in q.model" :key="m" :class="['hqm-model', { 'is-default': i === 0 }]">
-                    {{ m }}<em v-if="i === 0">{{ t('common.default') }}</em>
-                  </span>
-                </span>
+            <div class="quick-catalog-toggle-row">
+              <span class="quick-catalog-summary">
+                {{ locale.startsWith('zh')
+                  ? `预置 ${huobaoQuickConfigs.length} 个通道 · 文本 / 图片 / 视频共 ${quickTotalModels} 个最新模型`
+                  : `${huobaoQuickConfigs.length} presets · ${quickTotalModels} models across Text / Image / Video` }}
+              </span>
+              <button type="button" class="quick-catalog-toggle" @click="showQuickCatalog = !showQuickCatalog">
+                <span>{{ showQuickCatalog ? (locale.startsWith('zh') ? '收起预置清单' : 'Hide presets') : (locale.startsWith('zh') ? '查看预置清单' : 'View presets') }}</span>
+                <ChevronDown :size="13" :class="{ 'is-open': showQuickCatalog }" />
+              </button>
+            </div>
+            <div v-if="showQuickCatalog" class="hqm-grid">
+              <div v-for="st in serviceTypes" :key="st.type" class="hqm-col">
+                <div class="hqm-col-title">{{ st.label }}</div>
+                <div v-for="q in huobaoQuickConfigs.filter(x => x.service_type === st.type)" :key="q.name" class="hqm-group">
+                  <div class="hqm-provider">
+                    <img v-if="providerIconUrl(q.provider)" :src="providerIconUrl(q.provider)" class="hqm-provider-icon" alt="" />
+                    <span>{{ q.provider }}</span>
+                  </div>
+                  <div class="hqm-chip-list">
+                    <span v-for="(m, i) in q.model" :key="m" :class="['hqm-chip mono', { 'is-default': i === 0 }]">
+                      <span class="hqm-chip-name">{{ m }}</span>
+                      <span v-if="formatFiremuxUnitBadge(m)" class="hqm-chip-price">{{ formatFiremuxUnitBadge(m) }}</span>
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
           </section>
-          <section class="card setup-panel">
-            <div class="setup-panel-head compact">
-              <div>
-                <div class="setup-title">{{ t('settings.ai.manualTitle') }}</div>
-                <div class="setup-desc">{{ t('settings.ai.manualDesc') }}</div>
-              </div>
-            </div>
-            <div class="template-row">
+
+          <!-- Unified Filter + Quick-Add Toolbar -->
+          <div class="ai-filter-toolbar">
+            <div class="lang-picker">
+              <button
+                type="button"
+                :class="['lang-option', { on: aiTypeFilter === 'all' }]"
+                @click="aiTypeFilter = 'all'"
+              >
+                {{ locale.startsWith('zh') ? '全部' : 'All' }} ({{ cfgs.length }})
+              </button>
               <button
                 v-for="st in serviceTypes"
                 :key="st.type"
-                class="template-type-chip"
-                @click="startAddCfg(st.type)"
+                type="button"
+                :class="['lang-option', { on: aiTypeFilter === st.type }]"
+                @click="aiTypeFilter = st.type"
               >
-                {{ st.label }}
+                {{ st.label }} ({{ byType(st.type).length }})
               </button>
             </div>
-          </section>
+            <div class="ai-toolbar-actions">
+              <button
+                v-for="st in visibleServiceTypes"
+                :key="st.type"
+                type="button"
+                class="btn btn-sm"
+                @click="startAddCfg(st.type)"
+              >
+                <Plus :size="12" />
+                {{ visibleServiceTypes.length === 1 ? t('common.add') : st.label }}
+              </button>
+            </div>
+          </div>
+
           <div class="sections">
-            <section v-for="st in serviceTypes" :key="st.type" class="card svc-group">
+            <section v-for="st in visibleServiceTypes" :key="st.type" class="card svc-group">
               <div class="svc-group-head">
                 <div class="svc-group-heading">
                   <span class="svc-group-title">{{ st.label }}</span>
@@ -178,37 +208,54 @@
                 <span v-if="countActive(st.type)" class="tag tag-accent">{{ t('settings.ai.activeCount', { n: countActive(st.type) }) }}</span>
                 <button class="btn btn-ghost btn-sm ml-auto" @click="startAddCfg(st.type)"><Plus :size="13" /> {{ t('common.add') }}</button>
               </div>
-              <div v-for="c in byType(st.type)" :key="c.id" class="config-row">
-                <div class="provider-badge" :class="{ 'has-icon': !!providerIconUrl(c.provider) }" :data-provider="c.provider">
-                  <img v-if="providerIconUrl(c.provider)" class="provider-badge-icon" :src="providerIconUrl(c.provider)" alt="" />
-                  <template v-else>{{ c.provider.slice(0, 1).toUpperCase() }}</template>
-                </div>
-                <div class="config-main">
-                  <div class="config-line">
-                    <span class="config-name">{{ c.name || `${c.provider}-${c.service_type}` }}</span>
-                    <span :class="['tag', c.api_key ? 'tag-success' : 'tag-error']">{{ c.api_key ? t('settings.ai.hasKey') : t('settings.ai.noKey') }}</span>
-                    <span v-if="!c.is_active" class="tag">{{ t('settings.common.disabled') }}</span>
+              <div v-for="c in byType(st.type)" :key="c.id" class="ai-config-row" :class="{ 'is-disabled': !c.is_active }">
+                <div class="config-row-top">
+                  <div class="provider-badge" :class="{ 'has-icon': !!providerIconUrl(c.provider) }" :data-provider="c.provider">
+                    <img v-if="providerIconUrl(c.provider)" class="provider-badge-icon" :src="providerIconUrl(c.provider)" alt="" />
+                    <template v-else>{{ c.provider.slice(0, 1).toUpperCase() }}</template>
                   </div>
-                  <div class="config-models">
-                    <button
-                      v-for="m in c.model" :key="m" type="button"
-                      :class="['cfg-model-chip mono', { 'is-default': isDefaultModel(st.type, c, m) }]"
-                      :title="isDefaultModel(st.type, c, m) ? t('settings.ai.currentDefault') : t('settings.ai.setDefault')"
-                      @click="setDefaultModel(st.type, c, m)"
-                    >
-                      <Star v-if="isDefaultModel(st.type, c, m)" :size="9" class="cfg-model-star" />
-                      {{ m }}
-                    </button>
+                  <div class="config-header-info">
+                    <div class="config-line">
+                      <span class="config-name">{{ c.name || `${c.provider}-${c.service_type}` }}</span>
+                      <span :class="['tag', (c.has_api_key || c.api_key) ? 'tag-success' : 'tag-error']">{{ (c.has_api_key || c.api_key) ? t('settings.ai.hasKey') : t('settings.ai.noKey') }}</span>
+                      <span v-if="c.api_key_masked" class="tag mono">{{ c.api_key_masked }}</span>
+                      <span v-if="isFiremuxConfig(c)" class="tag tag-firemux">Firemux</span>
+                      <span v-if="!c.is_active" class="tag">{{ t('settings.common.disabled') }}</span>
+                    </div>
+                    <div class="config-sub mono truncate">{{ c.base_url || t('settings.ai.noBaseUrl') }}</div>
                   </div>
-                  <div class="config-sub mono truncate">{{ c.base_url || t('settings.ai.noBaseUrl') }}</div>
+                  <div class="config-row-actions">
+                    <button v-if="st.type === 'text'" class="btn btn-ghost btn-sm" @click="testExistingCfg(c)">{{ t('settings.ai.test') }}</button>
+                    <label class="config-switch">
+                      <input type="checkbox" class="sr-only" :checked="c.is_active" @change="toggleCfg(c)">
+                      <span class="switch" :class="{ on: c.is_active }"></span>
+                    </label>
+                    <button class="btn btn-ghost btn-icon btn-sm" @click="startEditCfg(c)"><Pencil :size="13" /></button>
+                    <button class="btn btn-danger btn-icon btn-sm" @click="delCfg(c.id)"><Trash2 :size="13" /></button>
+                  </div>
                 </div>
-                <button v-if="st.type === 'text'" class="btn btn-ghost btn-sm" @click="testExistingCfg(c)">{{ t('settings.ai.test') }}</button>
-                <label class="config-switch">
-                  <input type="checkbox" class="sr-only" :checked="c.is_active" @change="toggleCfg(c)">
-                  <span class="switch" :class="{ on: c.is_active }"></span>
-                </label>
-                <button class="btn btn-ghost btn-icon btn-sm" @click="startEditCfg(c)"><Pencil :size="13" /></button>
-                <button class="btn btn-danger btn-icon btn-sm" @click="delCfg(c.id)"><Trash2 :size="13" /></button>
+                <div class="config-models">
+                  <button
+                    v-for="m in visibleModelsOf(c)" :key="m" type="button"
+                    :class="['cfg-model-chip mono', { 'is-default': isDefaultModel(st.type, c, m) }]"
+                    :title="isDefaultModel(st.type, c, m) ? t('settings.ai.currentDefault') : t('settings.ai.setDefault')"
+                    @click="setDefaultModel(st.type, c, m)"
+                  >
+                    <Star v-if="isDefaultModel(st.type, c, m)" :size="9" class="cfg-model-star" />
+                    <span class="cfg-model-name">{{ m }}</span>
+                    <span v-if="isFiremuxConfig(c) && formatFiremuxUnitBadge(m)" class="cfg-model-price">{{ formatFiremuxUnitBadge(m) }}</span>
+                  </button>
+                  <button
+                    v-if="(c.model?.length || 0) > MODEL_FOLD_LIMIT"
+                    type="button"
+                    class="cfg-model-more"
+                    @click="toggleExpandModels(c.id)"
+                  >
+                    {{ expandedCfgModels[c.id]
+                      ? (locale.startsWith('zh') ? '收起' : 'Less')
+                      : `+${c.model.length - MODEL_FOLD_LIMIT} ${locale.startsWith('zh') ? '展开' : 'more'}` }}
+                  </button>
+                </div>
               </div>
               <p v-if="!byType(st.type).length" class="config-empty">{{ t('settings.common.empty') }}</p>
             </section>
@@ -297,6 +344,8 @@
             <p class="config-empty">{{ t('settings.storage.note') }}</p>
             <p v-if="!isDesktopMode" class="config-empty">{{ t('settings.storage.serverNote') }}</p>
           </section>
+          <StorageGcCard @cleaned="loadStorage" />
+          <MediaRelayCard />
         </div>
 
         <!-- ===== 关于更新 ===== -->
@@ -542,7 +591,10 @@
             <input v-model.number="cfgForm.priority" class="input" type="number" min="0" max="999" />
             <span class="field-hint">{{ t('settings.cfg.priorityHint') }}</span>
           </label>
-          <label class="field"><span class="field-label">API Key</span><input v-model="cfgForm.api_key" class="input" type="password" placeholder="sk-..." /></label>
+          <label class="field">
+            <span class="field-label">API Key</span>
+            <input v-model="cfgForm.api_key" class="input" type="password" :placeholder="cfgForm.api_key_masked ? `${cfgForm.api_key_masked} (留空保持原密钥)` : 'sk-...'" />
+          </label>
           <label class="field"><span class="field-label">Base URL</span><input v-model="cfgForm.base_url" class="input" placeholder="https://..." /></label>
           <div class="field">
             <span class="field-label">{{ t('settings.cfg.models') }}</span>
@@ -711,6 +763,8 @@
 <script setup>
 import { Plus, Pencil, Trash2, FileText, ChevronDown, Check, Loader2, Bot, Cpu, Sparkles, Palette, ExternalLink, Star, HardDrive, Database, RefreshCw, Download, Languages, SunMoon, X } from 'lucide-vue-next'
 import BaseSelect from '~/components/BaseSelect.vue'
+import StorageGcCard from '~/components/StorageGcCard.vue'
+import MediaRelayCard from '~/components/MediaRelayCard.vue'
 import { toast } from 'vue-sonner'
 import { toastError } from '~/composables/useToast'
 import { useI18n } from 'vue-i18n'
@@ -719,10 +773,12 @@ import { useDesktopBridge } from '~/composables/useDesktopBridge'
 import { useMigrateState } from '~/composables/useMigrateState'
 import { useTheme } from '~/composables/useTheme'
 import { providerIconUrl } from '~/composables/useProviderIcon'
+import { useFiremuxPricing } from '~/composables/useFiremuxPricing'
 import { startTour, autoTour } from '~/composables/useTour'
 import { confirmUnifiedLanguage } from '~/composables/useUnifiedLanguage'
 
 const { t, locale } = useI18n()
+const { ensureFiremuxPricing, isFiremuxConfig, formatFiremuxUnitBadge } = useFiremuxPricing()
 
 const showBrandImage = ref(true)
 const tab = ref('ai')
@@ -774,7 +830,7 @@ const serviceTypes = computed(() => [
   { type: 'image', label: t('common.serviceType.image') },
   { type: 'video', label: t('common.serviceType.video') },
 ])
-const providers = ['gemini', 'openai', 'volcengine', 'minimax', 'aliyun']
+const providers = ['gemini', 'openai', 'anthropic', 'volcengine', 'minimax', 'aliyun']
 const providerSelectOptions = computed(() => providers.map(p => ({ label: p, value: p })))
 const serviceMeta = computed(() => ({
   text: { label: t('common.serviceType.text'), desc: t('settings.ai.meta.text') },
@@ -783,31 +839,94 @@ const serviceMeta = computed(() => ({
 }))
 const providerPresets = {
   text: {
-    gemini: { label: 'Gemini 官方', baseUrl: 'https://generativelanguage.googleapis.com', models: ['gemini-3.8-flash', 'gemini-3.1-pro-preview', 'gemini-3-flash-preview'] },
-    openai: { label: 'OpenAI 官方', baseUrl: 'https://api.openai.com', models: ['deepseek-v4-pro', 'gpt-5.6-terra'] },
+    gemini: {
+      label: 'Gemini 官方',
+      baseUrl: 'https://generativelanguage.googleapis.com',
+      models: ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.1-pro-preview', 'gemini-3-flash-preview'],
+    },
+    openai: {
+      label: 'OpenAI 官方',
+      baseUrl: 'https://api.openai.com',
+      models: ['gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-terra', 'deepseek-v4-pro', 'deepseek-v4-flash'],
+    },
+    anthropic: {
+      label: 'Claude 官方',
+      baseUrl: 'https://api.anthropic.com',
+      models: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-opus-5', 'claude-sonnet-5', 'claude-fable-5-1'],
+    },
   },
   image: {
-    gemini: { label: 'Gemini 官方', baseUrl: 'https://generativelanguage.googleapis.com', models: ['gemini-3-pro-image', 'gemini-3.1-flash-image'] },
-    openai: { label: 'OpenAI 官方', baseUrl: 'https://api.openai.com', models: ['gpt-image-2'] },
+    openai: {
+      label: 'OpenAI 官方',
+      baseUrl: 'https://api.openai.com',
+      models: ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2.5-sunburst', 'gpt-image-2.5-flare', 'gpt-image-2'],
+    },
+    gemini: {
+      label: 'Gemini 官方',
+      baseUrl: 'https://generativelanguage.googleapis.com',
+      models: ['gemini-nano-banana-2.1', 'gemini-3-pro-image', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image'],
+    },
+    volcengine: {
+      label: 'Seedream 官方',
+      baseUrl: 'https://ark.cn-beijing.volces.com',
+      models: ['doubao-seedream-5-5-261028', 'doubao-seedream-5-0-pro-260628', 'doubao-seedream-5-0-flash-260915', 'doubao-seedream-5-0-260128'],
+    },
   },
   video: {
-    aliyun: { label: '阿里云百炼 Wan 3.0', baseUrl: 'https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com', models: ['wan3.0-video', 'wan3.0-video-prime'] },
-    volcengine: { label: 'Seedance 2.0 官方', baseUrl: 'https://ark.cn-beijing.volces.com', models: ['doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-0-260128'] },
-    minimax: { label: 'MiniMax H3 官方', baseUrl: 'https://api.minimaxi.com', models: ['MiniMax-H3'] },
+    volcengine: {
+      label: 'Seedance 2.5 / 2.0 官方',
+      baseUrl: 'https://ark.cn-beijing.volces.com',
+      models: ['doubao-seedance-2-5-flash-261115', 'doubao-seedance-2-5-260628', 'doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-0-260128'],
+    },
+    minimax: {
+      label: 'MiniMax H3 官方',
+      baseUrl: 'https://api.minimaxi.com',
+      models: ['MiniMax-H3-Max', 'MiniMax-H3'],
+    },
+    aliyun: {
+      label: '阿里云百炼 Wan 3.0',
+      baseUrl: 'https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com',
+      models: ['wan3.0-video', 'wan3.0-video-prime'],
+    },
   },
 }
 const huobaoQuickConfigs = computed(() => {
   const base = huobaoSiteUrl.value
   return [
-    { service_type: 'text', provider: 'gemini', name: '火宝文本服务 · Gemini', base_url: base, model: ['gemini-3.8-flash', 'gemini-3.1-pro-preview', 'gemini-3-flash-preview'], priority: 101 },
-    { service_type: 'text', provider: 'openai', name: '火宝文本服务 · OpenAI', base_url: base, model: ['deepseek-v4-pro', 'deepseek-v4-flash', 'gpt-5.6-terra'], priority: 100 },
-    { service_type: 'image', provider: 'openai', name: '火宝图片服务 · OpenAI', base_url: base, model: ['gpt-image-2'], priority: 99 },
-    { service_type: 'image', provider: 'gemini', name: '火宝图片服务 · Gemini', base_url: base, model: ['gemini-3-pro-image', 'gemini-3.1-flash-image'], priority: 97 },
+    { service_type: 'text', provider: 'gemini', name: '火宝文本服务 · Gemini', base_url: base, model: ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.1-pro-preview', 'gemini-3-flash-preview'], priority: 103 },
+    { service_type: 'text', provider: 'openai', name: '火宝文本服务 · OpenAI', base_url: base, model: ['gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-terra', 'deepseek-v4-pro', 'deepseek-v4-flash', 'kimi-k3.1-pro'], priority: 102 },
+    { service_type: 'text', provider: 'anthropic', name: '火宝文本服务 · Claude', base_url: base, model: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-opus-5', 'claude-sonnet-5', 'claude-fable-5-1'], priority: 101 },
+    { service_type: 'image', provider: 'openai', name: '火宝图片服务 · OpenAI', base_url: base, model: ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2.5-sunburst', 'gpt-image-2.5-flare', 'gpt-image-2'], priority: 100 },
+    { service_type: 'image', provider: 'gemini', name: '火宝图片服务 · Gemini', base_url: base, model: ['gemini-nano-banana-2.1', 'gemini-3-pro-image', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image'], priority: 99 },
+    { service_type: 'image', provider: 'volcengine', name: '火宝图片服务 · Seedream', base_url: `${base}/volcengine`, model: ['doubao-seedream-5-5-261028', 'doubao-seedream-5-0-pro-260628', 'doubao-seedream-5-0-flash-260915', 'doubao-seedream-5-0-260128'], priority: 98 },
+    { service_type: 'video', provider: 'volcengine', name: '火宝视频服务 · Seedance', base_url: `${base}/volcengine`, model: ['doubao-seedance-2-5-flash-261115', 'doubao-seedance-2-5-260628', 'doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-0-260128'], priority: 99 },
+    { service_type: 'video', provider: 'minimax', name: '火宝视频服务 · MiniMax', base_url: `${base}/minimax`, model: ['MiniMax-H3-Max', 'MiniMax-H3'], priority: 98 },
     { service_type: 'video', provider: 'aliyun', name: '火宝视频服务 · Wan 3.0', base_url: `${base}/qwen`, model: ['wan3.0-video', 'wan3.0-video-prime'], priority: 97 },
-    { service_type: 'video', provider: 'volcengine', name: '火宝视频服务 · Seedance', base_url: `${base}/volcengine`, model: ['doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-0-260128'], priority: 96 },
-    { service_type: 'video', provider: 'minimax', name: '火宝视频服务 · MiniMax', base_url: `${base}/minimax`, model: ['MiniMax-H3'], priority: 98 },
   ]
 })
+const existingFiremuxDonor = computed(() =>
+  cfgs.value.find(c => isFiremuxConfig(c) && (c.has_api_key || c.api_key)) || null
+)
+const showQuickCatalog = ref(false)
+const quickTotalModels = computed(() =>
+  huobaoQuickConfigs.value.reduce((sum, q) => sum + (q.model?.length || 0), 0)
+)
+const aiTypeFilter = ref('all')
+const visibleServiceTypes = computed(() =>
+  aiTypeFilter.value === 'all'
+    ? serviceTypes.value
+    : serviceTypes.value.filter(st => st.type === aiTypeFilter.value)
+)
+const MODEL_FOLD_LIMIT = 5
+const expandedCfgModels = reactive({})
+function toggleExpandModels(id) {
+  expandedCfgModels[id] = !expandedCfgModels[id]
+}
+function visibleModelsOf(c) {
+  const list = Array.isArray(c?.model) ? c.model : []
+  if (expandedCfgModels[c.id] || list.length <= MODEL_FOLD_LIMIT) return list
+  return list.slice(0, MODEL_FOLD_LIMIT)
+}
 
 function byType(t) { return cfgs.value.filter(c => c.service_type === t) }
 function countActive(t) { return byType(t).filter(c => c.is_active).length }
@@ -826,7 +945,12 @@ function applyProviderPreset(type, provider) {
   cfgForm.name = `${preset.label}-${type}`
 }
 
-async function loadCfgs() { try { cfgs.value = await aiConfigAPI.list() } catch (e) { toastError(e) } }
+async function loadCfgs() {
+  try {
+    cfgs.value = await aiConfigAPI.list()
+    void ensureFiremuxPricing(existingFiremuxDonor.value?.base_url || huobaoSiteUrl.value)
+  } catch (e) { toastError(e) }
+}
 
 // ===== 默认模型选择 =====
 // 默认解析规则与工作台/后端一致：启用配置中优先级最高者的模型列表首位
@@ -864,14 +988,37 @@ async function toggleCfg(c) { await aiConfigAPI.update(c.id, { is_active: !c.is_
 async function delCfg(id) { await aiConfigAPI.del(id); toast.success(t('index.deleted')); loadCfgs() }
 async function applyHuobaoQuickConfig() {
   const apiKey = huobaoApiKey.value.trim()
-  if (!apiKey) { toast.warning(t('settings.ai.apiKeyRequired')); return }
+  const donor = existingFiremuxDonor.value
+  if (!apiKey && !donor) { toast.warning(t('settings.ai.apiKeyRequired')); return }
   huobaoSaving.value = true
   try {
+    // 若用户未输入新 Key，沿用已有 Firemux 配置的节点（避免 .cn/.com 误切换）
+    const activeBase = !apiKey && donor?.base_url
+      ? (donor.base_url.match(/^https?:\/\/api\.firemux\.(cn|com)/i)?.[0] || huobaoSiteUrl.value)
+      : huobaoSiteUrl.value
     for (const preset of huobaoQuickConfigs.value) {
-      const payload = { ...preset, api_key: apiKey }
-      const existing = cfgs.value.find(c => c.name === preset.name || (c.service_type === preset.service_type && c.provider === preset.provider && c.base_url === preset.base_url))
-      if (existing) await aiConfigAPI.update(existing.id, payload)
-      else await aiConfigAPI.create(payload)
+      const targetBase = preset.base_url.replace(/^https?:\/\/api\.firemux\.(cn|com)/i, activeBase)
+      const existing = cfgs.value.find(c =>
+        c.name === preset.name
+        || (c.service_type === preset.service_type && c.provider === preset.provider && isFiremuxConfig(c))
+      )
+      if (existing) {
+        const mergedModels = [...new Set([...preset.model, ...(Array.isArray(existing.model) ? existing.model : [])])]
+        const payload = {
+          ...preset,
+          base_url: targetBase,
+          model: mergedModels,
+          ...(apiKey ? { api_key: apiKey } : {}),
+        }
+        await aiConfigAPI.update(existing.id, payload)
+      } else {
+        const payload = {
+          ...preset,
+          base_url: targetBase,
+          ...(apiKey ? { api_key: apiKey } : { reuse_key_from_config_id: donor?.id }),
+        }
+        await aiConfigAPI.create(payload)
+      }
     }
     toast.success(t('settings.ai.quickApplied'))
     huobaoApiKey.value = ''
@@ -885,7 +1032,7 @@ async function applyHuobaoQuickConfig() {
 function startAddCfg(t) {
   cfgEditId.value = null
   cfgTestResult.value = null
-  Object.assign(cfgForm, { name: '', provider: '', api_key: '', base_url: '', models: [], service_type: t, priority: 0, temperature: '' })
+  Object.assign(cfgForm, { name: '', provider: '', api_key: '', api_key_masked: '', base_url: '', models: [], service_type: t, priority: 0, temperature: '' })
   const firstPreset = presetsByType(t)[0]
   if (firstPreset) applyProviderPreset(t, firstPreset.provider)
   cfgDialog.value = true
@@ -896,7 +1043,8 @@ function startEditCfg(c) {
   Object.assign(cfgForm, {
     name: c.name || '',
     provider: c.provider,
-    api_key: c.api_key || '',
+    api_key: '',
+    api_key_masked: c.api_key_masked || '',
     base_url: c.base_url || '',
     models: Array.isArray(c.model) ? [...c.model] : String(c.model || '').split(',').map(s => s.trim()).filter(Boolean),
     service_type: c.service_type,
@@ -919,6 +1067,7 @@ async function testCfgPayload(payload) {
 }
 async function testDraftCfg() {
   await testCfgPayload({
+    id: cfgEditId.value || undefined,
     service_type: cfgForm.service_type,
     provider: cfgForm.provider,
     api_key: cfgForm.api_key,
@@ -929,6 +1078,7 @@ async function testDraftCfg() {
 async function testExistingCfg(c) {
   startEditCfg(c)
   await testCfgPayload({
+    id: c.id,
     service_type: c.service_type,
     provider: c.provider,
     api_key: c.api_key || '',
@@ -1289,7 +1439,7 @@ onMounted(() => { loadCfgs(); loadAgents(); loadAllSkills(); loadAgentPrompt(sel
 // ===== 应用内引导（设置页）：快捷配置 + 手动模板两步 =====
 const SETTINGS_TOUR = [
   { element: '.quick-card', titleKey: 'tour.settings.quick.title', descKey: 'tour.settings.quick.desc', popoverSide: 'bottom' },
-  { element: '.nav-item:has(.lucide-cpu), .nav-item:nth-of-type(1)', titleKey: 'tour.settings.nav.title', descKey: 'tour.settings.nav.desc', popoverSide: 'right' },
+  { element: '.nav-item:has(.lucide-cpu), .nav-item:nth-of-type(1)', titleKey: 'tour.settings.nav.title', descKey: 'tour.settings.nav.desc', popoverSide: 'bottom' },
 ]
 onMounted(() => setTimeout(() => autoTour('settings', SETTINGS_TOUR, t), 800))
 function replaySettingsTour() { startTour('settings', SETTINGS_TOUR, t) }
@@ -1456,57 +1606,109 @@ onBeforeUnmount(stopUsagePoll)
 </script>
 
 <style scoped>
-.banned-body { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px 2px; }
-.banned-textarea { width: 100%; min-height: 120px; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.7; resize: vertical; }
+.banned-body { display: flex; flex-direction: column; gap: 10px; padding: 16px 22px 18px; }
+.banned-textarea { width: 100%; min-height: 120px; font-family: var(--font-mono); font-size: 13px; line-height: 1.7; resize: vertical; }
 .banned-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.settings-page { display: flex; flex-direction: column; height: 100%; background: var(--bg-base); }
 
-.settings-layout { display: flex; flex: 1; min-height: 0; }
+.settings-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg-base);
+}
+
+.settings-layout {
+  display: flex;
+  flex-direction: row;
+  flex: 1;
+  min-height: 0;
+  padding-top: 0;
+}
 
 .settings-nav {
-  width: 220px; flex-shrink: 0; padding: 16px 12px 16px; border-right: 1px solid var(--border);
-  display: flex; flex-direction: column; gap: 14px;
+  width: 216px;
+  flex-shrink: 0;
+  margin-bottom: 0;
+  padding: 20px 12px;
+  border-radius: 0;
+  background: var(--bg-0);
+  border: none;
+  border-right: 1px solid var(--border);
+  box-shadow: none;
+  overflow-y: auto;
 }
-.nav-group { display: flex; flex-direction: column; gap: 2px; }
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 .nav-group-label {
-  font-size: 11px; font-weight: 650; color: var(--text-3);
-  letter-spacing: 0.06em; padding: 8px 12px 4px;
+  display: block;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--text-3);
+  padding: 4px 12px 6px;
 }
 .nav-item {
-  display: flex; align-items: center; gap: 8px;
-  padding: 8px 12px; font-size: 13px; font-weight: 550;
-  border: none; border-radius: var(--radius); background: transparent; color: var(--text-1);
-  cursor: pointer; transition: all 0.16s var(--ease-out); text-align: left; width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 550;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  white-space: nowrap;
+  width: 100%;
+  text-align: left;
+  transition: all 0.15s var(--ease-out);
 }
 .nav-item:hover { background: var(--bg-hover); color: var(--text-0); }
-.nav-item.active { background: var(--accent-bg); color: var(--accent-text); font-weight: 650; }
-.nav-item:focus-visible { outline: none; box-shadow: 0 0 0 3.5px var(--button-focus); }
+.nav-item.active {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-weight: 650;
+  box-shadow: none;
+}
+:root[data-theme="dark"] .nav-item.active {
+  background: var(--accent-bg);
+}
+.nav-item:focus-visible { outline: none; box-shadow: 0 0 0 2.5px var(--button-focus); }
 
 .settings-content { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
-.settings-scroll { height: 100%; overflow-y: auto; padding: 20px 28px 48px; animation: fadeUp 0.3s var(--ease-out); }
-/* 各分组卡片之间的间距（通用页内容语言/外观等） */
-.settings-scroll > .card + .card { margin-top: 14px; }
-/* 宽屏下内容列限宽居中，两侧留出呼吸空间 */
-.settings-scroll > * { max-width: 1080px; margin-left: auto; margin-right: auto; }
-.settings-head { margin-bottom: 20px; }
-.settings-title { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
-.settings-desc { font-size: 13px; color: var(--text-2); margin-top: 6px; }
+.settings-scroll { height: 100%; overflow-y: auto; padding: 24px 32px 64px; animation: fadeUp 0.32s var(--ease-out); }
+.settings-scroll > .card + .card { margin-top: 18px; }
+.settings-scroll > * { width: 100%; }
+.settings-head { margin-bottom: 22px; }
+.settings-title { font-size: 24px; font-weight: 750; letter-spacing: -0.025em; color: var(--text-0); }
+.settings-desc { font-size: 13.5px; color: var(--text-2); margin-top: 5px; }
 
-/* 火宝快捷配置 */
+/* Quick Setup Hero Card */
 .quick-card {
-  padding: 20px;
-  margin-bottom: 16px;
-  border: 1.5px solid var(--accent);
+  padding: 24px 26px;
+  margin-bottom: 18px;
+  border-radius: 24px;
+  background:
+    radial-gradient(100% 130% at 0% 0%, var(--accent-bg) 0%, transparent 60%),
+    var(--surface-raised);
+  box-shadow: var(--shadow-md);
 }
-.quick-card:hover { border-color: var(--accent); }
-.quick-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
-.setup-title { font-size: 15px; font-weight: 700; color: var(--text-0); }
-.setup-desc { font-size: 12.5px; color: var(--text-2); margin-bottom: 14px; }
+.quick-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.setup-title { font-size: 15.5px; font-weight: 700; color: var(--text-0); }
+.setup-desc { font-size: 13px; color: var(--text-2); margin-bottom: 14px; }
 .huobao-site-link {
-  display: inline-flex; align-items: center; gap: 3px;
-  margin-left: 6px;
-  color: var(--accent); text-decoration: none;
-  font-weight: 600; white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-text);
+  text-decoration: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .huobao-site-link:hover { text-decoration: underline; }
 .huobao-quick-row {
@@ -1515,96 +1717,157 @@ onBeforeUnmount(stopUsagePoll)
   gap: 10px;
   align-items: center;
 }
-.huobao-quick-models {
-  margin-top: 14px;
+.quick-catalog-toggle-row {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
   display: flex;
-  flex-direction: column;
-  gap: 7px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
-.hqm-row {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  font-size: 11px;
-  line-height: 1.6;
+.quick-catalog-summary {
+  font-size: 12px;
+  color: var(--text-3);
 }
-.hqm-label {
-  flex-shrink: 0;
-  width: 28px;
-  font-weight: 600;
-  color: var(--text-2);
-}
-.hqm-provider {
-  flex-shrink: 0;
+.quick-catalog-toggle {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--accent-bg);
-  color: var(--accent);
-  font-size: 9px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-1);
+  color: var(--text-2);
+  font-size: 11.5px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: all 0.15s;
 }
-.hqm-provider-icon { width: 11px; height: 11px; object-fit: contain; border-radius: 2px; }
-.hqm-models {
+.quick-catalog-toggle:hover { color: var(--text-0); border-color: var(--border-hover); }
+.quick-catalog-toggle svg { transition: transform 0.18s; }
+.quick-catalog-toggle svg.is-open { transform: rotate(180deg); }
+
+.hqm-grid {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 980px) {
+  .hqm-grid { grid-template-columns: 1fr; }
+}
+.hqm-col {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--bg-1);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hqm-col-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-2);
+  letter-spacing: 0.03em;
+}
+.hqm-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hqm-provider {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-2);
+  color: var(--text-1);
+  font-size: 10.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+}
+.hqm-provider-icon { width: 12px; height: 12px; object-fit: contain; border-radius: 3px; }
+.hqm-chip-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  color: var(--text-3);
+  gap: 5px;
 }
-.hqm-model.is-default { color: var(--text-1); font-weight: 600; }
-.hqm-model em {
-  font-style: normal;
-  margin-left: 4px;
-  padding: 0 5px;
-  border-radius: 5px;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--accent-text);
+.hqm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-0);
+  color: var(--text-2);
+  font-size: 11px;
+}
+.hqm-chip.is-default {
+  border-color: var(--accent-border);
   background: var(--accent-bg);
+  color: var(--accent-text);
+  font-weight: 650;
+}
+.hqm-chip-price {
+  font-size: 10px;
+  color: var(--text-3);
+  padding-left: 6px;
+  border-left: 1px solid var(--border-subtle);
 }
 
-/* 模型标签编辑器（配置弹窗） */
-.model-chips {
+.ai-filter-toolbar {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 8px;
+  margin-bottom: 14px;
 }
+.ai-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Model Chips Editor */
+.model-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .model-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
+  gap: 5px;
+  padding: 5px 11px;
   border: 1px solid var(--border);
-  border-radius: 7px;
-  font-size: 12px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
   color: var(--text-2);
-  background: var(--bg-2);
+  background: var(--bg-1);
   cursor: pointer;
   user-select: none;
-  transition: border-color .15s, color .15s;
+  transition: all 0.16s;
 }
-.model-chip:hover { border-color: var(--accent); color: var(--text-1); }
-.model-chip.is-default { color: var(--text-1); font-weight: 600; border-color: var(--accent); }
+.model-chip:hover { border-color: var(--accent-border); color: var(--text-0); }
+.model-chip.is-default { color: var(--accent-text); font-weight: 600; border-color: var(--accent-border); background: var(--accent-bg); }
 .model-chip em {
   font-style: normal;
-  padding: 0 5px;
-  border-radius: 5px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 650;
   color: var(--accent-text);
   background: var(--accent-bg);
 }
 .model-chip-x {
   display: inline-flex;
   align-items: center;
-  padding: 1px;
+  padding: 2px;
   border: none;
-  border-radius: 4px;
+  border-radius: 50%;
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
@@ -1613,8 +1876,8 @@ onBeforeUnmount(stopUsagePoll)
 .model-add-row { display: flex; gap: 8px; }
 .model-add-row .input { flex: 1; }
 
-/* 手动模板 */
-.setup-panel { padding: 18px 20px; margin-bottom: 16px; }
+/* Manual Provider Templates */
+.setup-panel { padding: 20px 24px; margin-bottom: 18px; border-radius: 24px; }
 .setup-panel-head {
   display: flex;
   align-items: flex-start;
@@ -1624,280 +1887,394 @@ onBeforeUnmount(stopUsagePoll)
 }
 .setup-panel-head.compact { margin-bottom: 12px; }
 .template-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.template-type-chip {
-  min-height: var(--button-height-sm);
+.template-type-chip,
+.preset-pill {
+  min-height: 32px;
   padding: 0 14px;
   border: none;
   border-radius: var(--radius-pill);
-  background: var(--button-bg);
+  background: var(--bg-2);
   color: var(--text-1);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 550;
   line-height: 1;
   cursor: pointer;
-  transition: all 0.16s var(--ease-out);
+  transition: all 0.18s var(--ease-out);
 }
-.template-type-chip:hover { background: var(--button-bg-hover); color: var(--text-0); }
-.template-type-chip:focus-visible { outline: none; box-shadow: 0 0 0 3.5px var(--button-focus); }
+.template-type-chip:hover,
+.preset-pill:hover {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
 
-/* ===== 内容语言选择器（通用 tab） ===== */
-.lang-picker { display: flex; gap: 2px; padding: 3px; border-radius: var(--radius-pill); background: var(--overlay-track); }
+/* Segmented Pill Picker */
+.lang-picker {
+  display: inline-flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--overlay-track);
+}
 .lang-option {
-  min-height: 30px;
+  min-height: 28px;
   padding: 0 14px;
   border: none;
   border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-2);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 550;
   line-height: 1;
   cursor: pointer;
-  transition: all 0.16s var(--ease-out);
+  transition: all 0.18s var(--ease-out);
   white-space: nowrap;
 }
 .lang-option:hover { color: var(--text-0); }
-.lang-option.on { background: var(--seg-active-bg); color: var(--text-0); box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
-.lang-option:focus-visible { outline: none; box-shadow: 0 0 0 3.5px var(--button-focus); }
+.lang-option.on {
+  background: var(--seg-active-bg);
+  color: var(--text-0);
+  font-weight: 650;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
 
-/* 按服务类型分组的配置卡 */
-.sections { display: flex; flex-direction: column; gap: 16px; }
-.svc-group { overflow: hidden; }
+/* Service Groups */
+.sections { display: flex; flex-direction: column; gap: 18px; }
+.svc-group { overflow: hidden; border-radius: 24px; }
 .svc-group-head {
-  display: flex; align-items: center; gap: 10px;
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--border-subtle);
 }
 .svc-group-heading { min-width: 0; }
-.svc-group-title { font-size: 14px; font-weight: 700; color: var(--text-0); }
-.svc-group-sub { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
-.config-row { display: flex; align-items: center; gap: 12px; padding: 12px 20px; }
-.config-row + .config-row { border-top: 1px solid var(--border); }
+.svc-group-title { font-size: 14.5px; font-weight: 700; color: var(--text-0); }
+.svc-group-sub { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+.config-row { display: flex; align-items: center; gap: 14px; padding: 14px 22px; }
+.config-row + .config-row { border-top: 1px solid var(--border-subtle); }
+.ai-config-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 22px;
+  transition: opacity 0.16s;
+}
+.ai-config-row.is-disabled { opacity: 0.6; }
+.ai-config-row + .ai-config-row { border-top: 1px solid var(--border-subtle); }
+.config-row-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.config-header-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.config-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.tag-firemux {
+  background: rgba(255, 176, 118, 0.14);
+  color: #f59e0b;
+  border: 1px solid rgba(255, 176, 118, 0.28);
+}
 .provider-badge {
-  width: 36px; height: 36px; border-radius: 10px; flex-shrink: 0;
-  display: flex; align-items: center; justify-content: center;
-  font-weight: 700; font-size: 14px; color: var(--on-accent);
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 14px;
+  color: #ffffff;
   background: var(--accent);
-  box-shadow: 0 1px 4px rgba(0,0,0,0.12);
 }
 .provider-badge[data-provider="openai"] { background: #10a37f; }
 .provider-badge[data-provider="gemini"] { background: #4285f4; }
 .provider-badge[data-provider="volcengine"] { background: #ff5c39; }
-/* 有厂商图标时用中性底，彩色图标直接展示 */
-.provider-badge.has-icon { background: var(--bg-2); }
-.provider-badge-icon { width: 20px; height: 20px; object-fit: contain; }
+.provider-badge.has-icon { background: var(--bg-2); border: 1px solid var(--border-subtle); }
+.provider-badge-icon { width: 19px; height: 19px; object-fit: contain; }
 .config-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.config-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.config-name { font-size: 13.5px; font-weight: 650; color: var(--text-0); }
+.config-line { display: flex; align-items: center; gap: 7px; min-width: 0; flex-wrap: wrap; }
+.config-name { font-size: 14px; font-weight: 650; color: var(--text-0); }
 .config-sub { font-size: 11.5px; color: var(--text-3); }
-.config-models { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0; }
+.config-models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 48px;
+}
 .cfg-model-chip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 1px 7px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-2);
-  font-size: 10.5px;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-1);
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
   cursor: pointer;
-  transition: border-color 0.12s, color 0.12s, background 0.12s;
+  transition: all 0.15s;
 }
-.cfg-model-chip:hover { border-color: var(--accent); color: var(--accent); }
-.cfg-model-chip.is-default {
-  border-color: var(--accent);
+.cfg-model-chip:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-text);
   background: var(--accent-bg);
-  color: var(--accent);
-  font-weight: 600;
+}
+.cfg-model-chip.is-default {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-weight: 650;
   cursor: default;
 }
-.cfg-model-star { fill: currentColor; }
-.config-empty { font-size: 12px; color: var(--text-3); padding: 14px 20px; }
+.cfg-model-star { fill: currentColor; flex-shrink: 0; }
+.cfg-model-name { white-space: nowrap; }
+.cfg-model-price {
+  margin-left: 2px;
+  padding-left: 6px;
+  border-left: 1px solid var(--border-subtle);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.cfg-model-chip.is-default .cfg-model-price {
+  color: var(--accent-text);
+  border-left-color: var(--accent-border);
+  opacity: 0.85;
+}
+.cfg-model-more {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.cfg-model-more:hover {
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+}
+.config-empty { font-size: 12.5px; color: var(--text-3); padding: 16px 22px; }
 .config-switch { display: inline-flex; flex-shrink: 0; cursor: pointer; }
-.config-switch input:focus-visible + .switch { box-shadow: 0 0 0 3.5px var(--button-focus); }
 .btn-icon.btn-sm { width: 30px; min-width: 30px; height: 30px; min-height: 30px; }
 
-/* Agent */
-.agent-card { overflow: hidden; }
+/* Agent Studio */
+.agent-card { overflow: hidden; border-radius: 24px; }
 .agent-type-badge {
-  width: 36px; height: 36px; border-radius: 10px;
-  background: var(--accent-bg); color: var(--accent-text);
-  display: flex; align-items: center; justify-content: center;
-  font-size: 16px; flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  flex-shrink: 0;
 }
-.agent-card-body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 12px; }
-/* tab 头在上，body 不再需要顶边框（头自带 border-bottom） */
+.agent-card-body { padding: 18px 22px 20px; display: flex; flex-direction: column; gap: 14px; }
 .agent-card-foot { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
 
-/* Agent 右侧子 tab（System Prompt / Skills）：作为卡片头，与卡片同宽，不再单独悬浮 */
 .agent-pane-tabs {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border-subtle);
 }
-.agent-pane-tabs-wrap .agent-pane-tabs { border-bottom: 1px solid var(--border); }
-.agent-pane-tabs-wrap { padding: 0; margin-bottom: 14px; overflow: hidden; }
+.agent-pane-tabs-wrap { padding: 0; margin-bottom: 16px; overflow: hidden; border-radius: 24px; }
 .agent-pane-tabs-nav {
-  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px;
-  background: var(--bg-1); border: 1px solid var(--border); border-radius: 10px;
+  display: inline-flex;
+  padding: 4px;
+  background: var(--overlay-track);
+  border-radius: var(--radius-pill);
 }
 .agent-pane-tab {
-  padding: 5px 18px; border: none; border-radius: 7px;
-  background: transparent; color: var(--text-2);
-  font: 600 12px var(--font-body); cursor: pointer;
-  white-space: nowrap; text-align: center;
-  transition: background 0.15s, color 0.15s;
+  padding: 6px 18px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-2);
+  font: 600 12.5px var(--font-body);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.18s;
 }
 .agent-pane-tab:hover { color: var(--text-0); }
-.agent-pane-tab.active { background: var(--accent-bg); color: var(--accent-text); }
+.agent-pane-tab.active { background: var(--seg-active-bg); color: var(--text-0); box-shadow: var(--shadow-xs); }
 
-/* Agent 编辑语言跟随提示（卡片头右侧只读说明，切换请到「通用」页） */
-.agent-lang-follow { font-size: 11px; }
+.agent-lang-follow { font-size: 11.5px; }
+.agent-fallback-tag { margin-left: 6px; background: var(--bg-2); color: var(--text-3); font-size: 10.5px; }
 
-/* 「跟随中文」回退提示 */
-.agent-fallback-tag {
-  margin-left: 6px;
-  background: var(--bg-2); color: var(--text-3);
-  font-size: 10px; font-weight: 500;
+.agent-prompt-input { min-height: max(320px, calc(100vh - 380px)); font-family: var(--font-mono); font-size: 13px; line-height: 1.75; resize: vertical; }
+.skill-content-input { min-height: max(300px, calc(100vh - 440px)); font-family: var(--font-mono); font-size: 13px; line-height: 1.75; resize: vertical; }
+
+/* Agents & Skills Split View */
+.skills-layout {
+  display: flex;
+  height: 100%;
+  max-width: 1200px;
+  width: 100%;
+  margin: 0 auto;
+  gap: 20px;
+  padding: 14px 36px 40px;
+  overflow: hidden;
 }
-
-/* 编辑器尽量占满剩余视口高度，仍可手动拖拽 */
-.agent-prompt-input { min-height: max(320px, calc(100vh - 340px)); resize: vertical; }
-.skill-content-input { min-height: max(300px, calc(100vh - 420px)); resize: vertical; }
-
-/* Skills 布局 */
-.skills-layout { display: flex; height: 100%; overflow: hidden; }
 .skills-agent-list {
-  width: 210px; flex-shrink: 0; border-right: 1px solid var(--border);
-  display: flex; flex-direction: column; gap: 4px;
-  overflow-y: auto; padding: 20px 10px 16px;  /* 顶 padding 与右侧标题行起点对齐 */
+  width: 230px;
+  flex-shrink: 0;
+  border-radius: 24px;
+  background: var(--island-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--island-border);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  padding: 14px 10px;
 }
 .skills-agent-title {
-  font-size: 11px; font-weight: 650; letter-spacing: 0.06em;
-  color: var(--text-3); padding: 8px 10px 4px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--text-3);
+  padding: 6px 12px 4px;
 }
 .skills-agent-item {
-  display: flex; align-items: center; gap: 8px;
-  padding: 7px 10px; font-size: 13px; font-weight: 550; cursor: pointer;
-  border: none; border-radius: var(--radius); background: transparent; color: var(--text-1);
-  transition: all 0.16s var(--ease-out); width: 100%; text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  border: none;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text-2);
+  transition: all 0.18s var(--ease-out);
+  width: 100%;
+  text-align: left;
 }
 .skills-agent-item:hover { background: var(--bg-hover); color: var(--text-0); }
-.skills-agent-item.active { background: var(--accent-bg); color: var(--accent-text); font-weight: 650; }
-.skills-agent-item:focus-visible { outline: none; box-shadow: 0 0 0 3.5px var(--button-focus); }
+.skills-agent-item.active {
+  background: var(--bg-0);
+  color: var(--text-0);
+  font-weight: 650;
+  box-shadow: var(--shadow-xs);
+}
+:root[data-theme="dark"] .skills-agent-item.active { background: var(--bg-2); }
 .skills-agent-item .agent-type-badge { width: 26px; height: 26px; border-radius: 8px; font-size: 13px; }
 .skills-agent-label { flex: 1; min-width: 0; }
 .skill-count-badge {
-  font-size: 10px; font-weight: 700; font-family: var(--font-mono);
-  background: var(--bg-active); color: var(--text-2);
-  padding: 1px 6px; border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 650;
+  background: var(--overlay-track);
+  color: var(--text-2);
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
 }
 .skills-agent-item.active .skill-count-badge { background: var(--accent-bg); color: var(--accent-text); }
 .skills-main { flex: 1; min-width: 0; }
-.skills-head {
-  display: flex;
-  align-items: flex-start;   /* 以标题块顶部为基线，徽章/按钮对齐标题第一行 */
-  gap: 12px;
-}
-.skills-head .settings-title { line-height: 26px; }
-.skills-head .btn { margin-top: -2px; }  /* 视觉上与标题第一行居中（按钮比标题行高） */
-.skills-head-badge { width: 32px; height: 32px; font-size: 16px; }
+.skills-main.settings-scroll { padding: 4px 4px 40px; }
+.skills-head { display: flex; align-items: flex-start; gap: 12px; }
+.skills-head .settings-title { line-height: 28px; }
+.skills-head-badge { width: 34px; height: 34px; font-size: 16px; }
 .skills-head-copy { min-width: 0; }
-.skills-empty { padding: 48px 24px; text-align: center; }
+.skills-empty { padding: 48px 24px; text-align: center; border-radius: 24px; }
 .skills-empty-icon {
-  width: 56px; height: 56px; border-radius: 16px; margin: 0 auto 12px;
-  background: var(--accent-bg); color: var(--accent-text);
-  display: flex; align-items: center; justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  margin: 0 auto 12px;
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
-.skills-empty-title { font-size: 14px; font-weight: 650; color: var(--text-0); }
-.skills-empty-desc { font-size: 12px; color: var(--text-3); margin-top: 4px; }
+.skills-empty-title { font-size: 15px; font-weight: 650; color: var(--text-0); }
+.skills-empty-desc { font-size: 12.5px; color: var(--text-2); margin-top: 4px; }
 
-/* Skill */
-.skill-list { display: flex; flex-direction: column; gap: 10px; }
-.skill-card { overflow: hidden; }
-.skill-card-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; cursor: pointer; transition: background 0.15s; }
+.skill-list { display: flex; flex-direction: column; gap: 12px; }
+.skill-card { overflow: hidden; border-radius: 20px; }
+.skill-card-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px; cursor: pointer; transition: background 0.15s; }
 .skill-card-head:hover { background: var(--bg-hover); }
-.skill-card-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border); }
+.skill-card-body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--border-subtle); }
 .skill-card-foot { display: flex; align-items: center; gap: 8px; }
 
-/* Shared */
-.field { display: flex; flex-direction: column; gap: 5px; }
-.field-label { font-size: 12px; font-weight: 550; color: var(--text-1); }
-.field-hint { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+/* Shared Fields & Dialogs */
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field-label { font-size: 12.5px; font-weight: 600; color: var(--text-1); }
+.field-hint { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
 .required { color: var(--error); }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
-/* Dialogs */
 .config-dialog { width: min(720px, calc(100vw - 40px)); }
 .config-dialog-body { display: flex; flex-direction: column; gap: 14px; }
-.skill-dialog { width: 440px; }
+.skill-dialog { width: 448px; }
 .skill-dialog-body { display: flex; flex-direction: column; gap: 12px; }
-.dialog-sub { margin-top: 4px; font-size: 12px; color: var(--text-2); }
+.dialog-sub { margin-top: 4px; font-size: 12.5px; color: var(--text-2); }
 .test-draft-btn { margin-right: auto; }
 .preset-picker { display: flex; flex-wrap: wrap; gap: 8px; }
-.preset-pill {
-  min-height: var(--button-height-sm);
-  padding: 0 14px;
-  border: none;
-  border-radius: var(--radius-pill);
-  background: var(--button-bg);
-  color: var(--text-1);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
-  cursor: pointer;
-  transition: all 0.16s var(--ease-out);
-}
-.preset-pill:hover { background: var(--button-bg-hover); color: var(--text-0); }
-.preset-pill:focus-visible { outline: none; box-shadow: 0 0 0 3.5px var(--button-focus); }
 .test-result {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  border-radius: var(--radius-lg);
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  background: var(--bg-0);
+  border-radius: 16px;
+  padding: 12px 16px;
+  background: var(--bg-1);
 }
-.test-result.ok { border-color: var(--success); background: var(--success-bg); }
-.test-result.bad { border-color: var(--error); background: var(--error-bg); }
-.test-result-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--text-1);
-}
+.test-result.ok { background: var(--success-bg); }
+.test-result.bad { background: var(--error-bg); }
+.test-result-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-0); }
 .test-result-url,
-.test-result-preview {
-  font-size: 11px;
-  color: var(--text-2);
-  word-break: break-all;
-}
+.test-result-preview { font-size: 11.5px; color: var(--text-2); word-break: break-all; }
 
-/* 存储位置 */
-.storage-breakdown {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 2px;
-}
-.migrate-warn {
-  color: var(--error);
-}
+.storage-breakdown { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.migrate-warn { color: var(--error); }
 .update-bar {
   width: 220px;
-  height: 5px;
-  border-radius: 3px;
-  background: var(--overlay-track);
+  height: 6px;
+  border-radius: 99px;
+  background: var(--bg-3);
   overflow: hidden;
   margin-top: 6px;
 }
 .update-bar-fill {
   height: 100%;
-  border-radius: 3px;
+  border-radius: 99px;
   background: var(--accent);
   transition: width 0.2s ease;
+}
+
+@media (max-width: 860px) {
+  .settings-layout { padding-top: 74px; }
+  .settings-scroll { padding: 14px 18px 44px; }
+  .huobao-quick-row { grid-template-columns: 1fr; }
+  .skills-layout { flex-direction: column; padding: 10px 18px 36px; overflow-y: auto; }
+  .skills-agent-list { width: 100%; flex-direction: row; overflow-x: auto; padding: 8px; border-radius: 999px; }
+  .skills-agent-title { display: none; }
+  .skills-agent-item { width: auto; white-space: nowrap; border-radius: 999px; }
 }
 </style>

@@ -123,6 +123,15 @@ function validateVideoRequest(body: any, provider?: string): string | null {
   return null
 }
 
+function withParsedCost<T extends { costInfo?: string | null }>(row: T | null | undefined) {
+  if (!row) return row
+  let cost = null
+  if (row.costInfo) {
+    try { cost = JSON.parse(row.costInfo) } catch {}
+  }
+  return { ...row, cost }
+}
+
 // POST /tasks — 发起生成任务（body.type: image | video）
 app.post('/', async (c) => {
   const body = await c.req.json()
@@ -233,7 +242,7 @@ app.post('/', async (c) => {
     const [record] = await db.select().from(schema.sysTask)
       .where(eq(schema.sysTask.id, id))
     logTaskSuccess('TaskAPI', 'generate', { taskId: id, type, provider: record?.provider })
-    return created(c, record)
+    return created(c, withParsedCost(record))
   } catch (err: any) {
     logTaskError('TaskAPI', 'generate', { type, error: err.message })
     return badRequest(c, err.message)
@@ -245,7 +254,7 @@ app.get('/:id', async (c) => {
   const id = Number(c.req.param('id'))
   const [row] = await db.select().from(schema.sysTask)
     .where(eq(schema.sysTask.id, id))
-  return success(c, row || null)
+  return success(c, withParsedCost(row) || null)
 })
 
 // GET /tasks — 按 type / storyboard_id / drama_id 过滤
@@ -260,7 +269,7 @@ app.get('/', async (c) => {
   if (storyboardId) rows = rows.filter(r => r.storyboardId === Number(storyboardId))
   if (dramaId) rows = rows.filter(r => r.dramaId === Number(dramaId))
 
-  return success(c, rows)
+  return success(c, rows.map(r => withParsedCost(r)))
 })
 
 // DELETE /tasks/:id

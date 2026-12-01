@@ -11,9 +11,10 @@ import { createTool } from '@mastra/core/tools'
 import type { ToolExecutionContext } from '@mastra/core/tools'
 import { z } from 'zod'
 import { db, getInsertId, schema } from '../../db/index.js'
-import { eq, and } from 'drizzle-orm'
+import { eq, and, isNull } from 'drizzle-orm'
 import { now } from '../../utils/response.js'
 import { logTaskProgress, logTaskSuccess } from '../../utils/task-logger.js'
+import { getStylingsByCharacterIds } from '../../services/character-stylings.js'
 import { getDramaId, getEpisodeId } from '../context.js'
 
 // ─── 关联辅助 ────────────────────────────────────────────────
@@ -92,10 +93,10 @@ const readScriptForExtraction = createTool({
   },
 })
 
-// 2. 读取项目中已存在的角色（用于去重判断）
+// 2. 读取项目中已存在的角色（用于去重判断与多造型识别）
 const readExistingCharacters = createTool({
   id: 'read_existing_characters',
-  description: 'Read all characters already existing in this drama project (for deduplication).',
+  description: 'Read all characters already existing in this drama project (for deduplication and styling card variant detection).',
   inputSchema: z.object({}),
   execute: async (_input, context) => {
     const ids = requireIds(context)
@@ -107,12 +108,18 @@ const readExistingCharacters = createTool({
     const chars = (await db.select().from(schema.characters)
       .where(eq(schema.characters.dramaId, dramaId)))
       .filter(c => !c.deletedAt)
+    const stylingsMap = await getStylingsByCharacterIds(chars.map(c => c.id))
     const visibleChars = chars.map(c => ({
       id: c.id,
       name: c.name,
       role: c.role || '',
       appearance: c.appearance || '',
       styling: c.styling || '',
+      stylings: (stylingsMap.get(c.id) || []).map(s => ({
+        id: s.id,
+        name: s.name,
+        styling: s.styling || '',
+      })),
       normalized_name: normalizeName(c.name), // 用于判断近名复用：括号定位/别名视为同名
     }))
     const payload = {
@@ -168,10 +175,58 @@ const readExistingScenes = createTool({
   },
 })
 
-// 4. 智能保存角色（按名字去重，与现有数据合并）
+export async function upsertCharacterStylingCards(
+  dramaId: number,
+  characterId: number,
+  defaultStylingText: string,
+  stylingCards: { name: string; styling: string }[] | undefined,
+): Promise<{ created: number; updated: number }> {
+  const stats = { created: 0, updated: 0 }
+  if (!Array.isArray(stylingCards) || !stylingCards.length) return stats
+
+  const ts = now()
+  const normDefault = normalizeName(defaultStylingText || '')
+
+  for (const rawCard of stylingCards) {
+    const cardName = String(rawCard?.name || '').trim()
+    const cardStyling = String(rawCard?.styling || '').trim()
+    if (!cardName || !cardStyling) continue
+    // 跳过名称为空或名为“默认/默认造型/常服”且内容与主妆造完全一致的重复项
+    if (normDefault && normalizeName(cardStyling) === normDefault) continue
+
+    const existingCards = await db.select().from(schema.characterStylings)
+      .where(and(eq(schema.characterStylings.characterId, characterId), isNull(schema.characterStylings.deletedAt)))
+    const normCardName = normalizeName(cardName)
+    const matched = existingCards.find(c => c.name === cardName || (normCardName && normalizeName(c.name) === normCardName))
+
+    if (matched) {
+      if (cardStyling !== (matched.styling || '') && !matched.imageUrl) {
+        await db.update(schema.characterStylings)
+          .set({ styling: cardStyling, finalPrompt: null, updatedAt: ts })
+          .where(eq(schema.characterStylings.id, matched.id))
+        stats.updated++
+      }
+    } else {
+      const nextOrder = existingCards.length ? Math.max(...existingCards.map(c => c.sortOrder || 0)) + 1 : 1
+      await db.insert(schema.characterStylings).values({
+        dramaId,
+        characterId,
+        name: cardName,
+        styling: cardStyling,
+        sortOrder: nextOrder,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+      stats.created++
+    }
+  }
+  return stats
+}
+
+// 4. 智能保存角色（按名字去重，与现有数据合并，并同步多造型变体卡）
 const saveDedupCharacters = createTool({
   id: 'save_dedup_characters',
-  description: 'Save extracted characters with deduplication. Existing characters (same name) are merged/updated; new ones are created. All are linked to the current episode.',
+  description: 'Save extracted characters with deduplication and optional styling variant cards (stylings). Existing characters are merged/reused; new distinct outfits/states are stored as styling cards without overwriting generated primary portraits. All are linked to the current episode.',
   inputSchema: z.object({
     characters: z.array(z.object({
       name: z.string(),
@@ -179,6 +234,10 @@ const saveDedupCharacters = createTool({
       description: z.string().optional(),
       appearance: z.string().optional(),
       styling: z.string().optional(),
+      stylings: z.array(z.object({
+        name: z.string().describe('造型卡名称（2-8字，如：晚宴礼服、战损装、病号服、少年态、古装）'),
+        styling: z.string().describe('该套造型的完整发型、服装、妆面与配饰状态描写'),
+      })).optional().describe('除默认主妆造外的额外造型卡列表；仅当角色存在明显不同的多套服装或状态变体时填写'),
     })),
   }),
   execute: async ({ characters }, context) => {
@@ -186,7 +245,7 @@ const saveDedupCharacters = createTool({
     if ('error' in ids) return ids
     const { episodeId, dramaId } = ids
     const ts = now()
-    const results = { created: 0, merged: 0 }
+    const results = { created: 0, merged: 0, stylings_created: 0, stylings_updated: 0 }
     logTaskProgress('ExtractTool', 'save-characters-begin', {
       episodeId,
       dramaId,
@@ -205,36 +264,51 @@ const saveDedupCharacters = createTool({
       if (existing) {
         // 归一化命中：括号定位/别名等近名视作同一角色复用，避免重复创建
         if (matchedViaNorm) logTaskProgress('ExtractTool', 'save-characters-reuse', { episodeId, dramaId, extracted: char.name, reused: existing.name })
-        // 已存在：合并信息，保留 ID
+        // 已生成主形象图的角色锁死基础样貌与默认主妆造，防止后续剧集重提破坏已锚定脸模；未生图时允许补齐/更新
+        const lockPrimary = Boolean(existing.imageUrl?.trim())
+        const nextStyling = lockPrimary
+          ? (existing.styling || char.styling || char.description || '')
+          : (char.styling || char.description || existing.styling || '')
+        const nextAppearance = lockPrimary
+          ? (existing.appearance || char.appearance || '')
+          : (char.appearance || existing.appearance || '')
+
         await db.update(schema.characters).set({
           role: char.role || existing.role,
           description: char.description || existing.description,
-          appearance: char.appearance || existing.appearance,
-          styling: char.styling || char.description || existing.styling,
+          appearance: nextAppearance,
+          styling: nextStyling,
           updatedAt: ts,
         }).where(eq(schema.characters.id, existing.id))
+        const stStats = await upsertCharacterStylingCards(dramaId, existing.id, nextStyling, char.stylings)
+        results.stylings_created += stStats.created
+        results.stylings_updated += stStats.updated
         await linkCharToEpisode(episodeId, existing.id)
         results.merged++
       } else {
         // 新增角色
+        const primaryStyling = char.styling || char.description || ''
         const res = await db.insert(schema.characters).values({
           name: char.name,
           role: char.role || '',
           description: char.description || '',
           appearance: char.appearance || '',
-          styling: char.styling || char.description || '',
+          styling: primaryStyling,
           dramaId,
           createdAt: ts,
           updatedAt: ts,
         })
         const charId = getInsertId(res)
+        const stStats = await upsertCharacterStylingCards(dramaId, charId, primaryStyling, char.stylings)
+        results.stylings_created += stStats.created
+        results.stylings_updated += stStats.updated
         await linkCharToEpisode(episodeId, charId)
         results.created++
       }
     }
 
     const payload = {
-      message: `角色保存完成：新增 ${results.created}，合并更新 ${results.merged}`,
+      message: `角色保存完成：新增 ${results.created}，合并更新 ${results.merged}，新增造型卡 ${results.stylings_created}`,
       ...results,
     }
     logTaskSuccess('ExtractTool', 'save-characters-complete', { episodeId, ...results })

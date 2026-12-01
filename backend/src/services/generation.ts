@@ -3,35 +3,67 @@
  * 创建(processing) → 适配器构建请求 → 同步完成或异步轮询 → 下载落盘 → 回写业务表
  */
 import { db, getInsertId, schema } from '../db/index.js'
-import { and, desc, eq, gt, type SQL } from 'drizzle-orm'
+import { and, desc, eq, gt, isNull, type SQL } from 'drizzle-orm'
 import fs from 'node:fs'
 import { getAbsolutePath } from '../utils/storage.js'
 import { downloadVideo, safeTaskError } from './video-download.js'
 import { prepareReferenceAudio, resolveReferenceAudioUrls } from './reference-audio.js'
+import { isMediaRelayReady, uploadLocalMediaToRelay } from './media-relay.js'
 import { getActiveConfig, getConfigById } from './ai.js'
 import { now } from '../utils/response.js'
 import { downloadFile, fetchImageAsCompressedDataUrl, generateImageThumb, readImageAsCompressedDataUrl, readImageAsDataUrl, saveBase64Image } from '../utils/storage.js'
 import { extractVideoPoster } from '../utils/video-poster.js'
-import { getImageAdapter, getVideoAdapter } from './adapters/registry'
-import type { AIConfig } from './adapters/types'
+import { getImageAdapter, getVideoAdapter } from './adapters/registry.js'
+import type { AIConfig } from './adapters/types.js'
+import { calculateFiremuxImageCost, calculateFiremuxVideoCost, isFiremuxBaseUrl, type FiremuxCostResult } from './firemux-pricing.js'
+import { signPublicStaticUrl } from '../middleware/auth.js'
+import { buildChannelKey, defaultConcurrencyLimit, isChannelTaskActive, scheduleChannelTask } from './task-queue.js'
 import { logTaskError, logTaskPayload, logTaskProgress, logTaskStart, logTaskSuccess, logTaskWarn, redactUrl } from '../utils/task-logger.js'
 
 type TaskType = 'image' | 'video'
 
 const activeTasks = new Set<number>()
 const videoSubmissions = new Set<number>()
-function runBackground(id: number, job: () => Promise<void>) {
-  if (activeTasks.has(id)) return
-  activeTasks.add(id)
-  void job().catch(error => failTask(id, safeTaskError(error))).finally(() => activeTasks.delete(id))
+
+function enqueueGenerationTask(id: number, type: TaskType, config: AIConfig, job: () => Promise<void>) {
+  if (activeTasks.has(id) || isChannelTaskActive(id)) return
+  const limit = config.maxConcurrency ?? defaultConcurrencyLimit(type)
+  const channelKey = buildChannelKey(type, config.provider, config.id)
+  scheduleChannelTask(
+    channelKey,
+    limit,
+    id,
+    async () => {
+      activeTasks.add(id)
+      try {
+        await job()
+      } catch (error) {
+        await failTask(id, safeTaskError(error))
+      } finally {
+        activeTasks.delete(id)
+      }
+    },
+    async () => {
+      await db.update(schema.sysTask)
+        .set({ stage: 'submitting', updatedAt: now() })
+        .where(eq(schema.sysTask.id, id))
+    },
+  )
 }
 
 const taskLabel = (type: TaskType) => (type === 'image' ? 'ImageTask' : 'VideoTask')
 
-// 轮询节奏：图片 5s×120（上限 10 分钟）；视频 10s×300
+// 轮询节奏：图片 5s×120（上限 10 分钟）；视频采用阶梯间隔（前 6 次 5s 快检，随后 10s，3 分钟后 15s）
 const POLL_PROFILES: Record<TaskType, { attempts: number; intervalMs: number; maxDurationMs: number | null }> = {
   image: { attempts: 120, intervalMs: 5000, maxDurationMs: 600_000 },
   video: { attempts: 300, intervalMs: 10_000, maxDurationMs: null },
+}
+
+function getPollDelayMs(type: TaskType, attemptIndex: number, baseIntervalMs: number): number {
+  if (type !== 'video') return baseIntervalMs
+  if (attemptIndex < 6) return 5_000
+  if (attemptIndex < 24) return 10_000
+  return 15_000
 }
 
 interface GenerateImageParams {
@@ -39,6 +71,7 @@ interface GenerateImageParams {
   dramaId?: number
   sceneId?: number
   characterId?: number
+  stylingId?: number
   propId?: number
   prompt: string
   model?: string
@@ -85,12 +118,14 @@ export async function generateImage(params: GenerateImageParams): Promise<number
     dramaId: params.dramaId,
     sceneId: params.sceneId,
     characterId: params.characterId,
+    stylingId: params.stylingId,
     propId: params.propId,
     prompt: params.prompt,
     model: params.model || config.model,
   }, {
     size: params.size || '1920x1080',
     frameType: params.frameType,
+    stylingId: params.stylingId,
     referenceImages: params.referenceImages,
   })
 
@@ -174,6 +209,46 @@ export async function generateVideo(params: GenerateVideoParams): Promise<number
   }
 }
 
+async function estimateTaskFiremuxCost(
+  type: TaskType,
+  baseUrl: string | null | undefined,
+  model: string | null | undefined,
+  params: Record<string, any>,
+  extra?: {
+    duration?: number | null
+    rawResult?: any
+    responseHeaders?: Headers | null
+  },
+): Promise<FiremuxCostResult | null> {
+  if (!isFiremuxBaseUrl(baseUrl) || !model) return null
+  try {
+    if (type === 'image') {
+      return await calculateFiremuxImageCost({
+        baseUrl,
+        model,
+        size: typeof params.size === 'string' ? params.size : undefined,
+        quality: typeof params.quality === 'string' ? params.quality : undefined,
+        count: 1,
+        usageMetadata: extra?.rawResult?.usageMetadata || extra?.rawResult?.usage_metadata || null,
+        responseHeaders: extra?.responseHeaders || null,
+      })
+    }
+    const refVideos = Array.isArray(params.referenceVideoUrls) ? params.referenceVideoUrls : []
+    return await calculateFiremuxVideoCost({
+      baseUrl,
+      model,
+      duration: extra?.duration ?? params.resultDuration ?? params.duration ?? 5,
+      resolution: typeof params.resolution === 'string' ? params.resolution : undefined,
+      aspectRatio: typeof params.aspectRatio === 'string' ? params.aspectRatio : undefined,
+      hasVideoInput: refVideos.length > 0,
+      usage: extra?.rawResult?.usage || extra?.rawResult?.task?.usage || null,
+      responseHeaders: extra?.responseHeaders || null,
+    })
+  } catch {
+    return null
+  }
+}
+
 async function createTask(
   type: TaskType,
   config: AIConfig,
@@ -182,6 +257,7 @@ async function createTask(
     dramaId?: number
     sceneId?: number
     characterId?: number
+    stylingId?: number
     propId?: number
     prompt: string
     model?: string | null
@@ -189,21 +265,23 @@ async function createTask(
   params: Record<string, unknown>,
 ): Promise<number> {
   const ts = now()
+  const initialCost = await estimateTaskFiremuxCost(type, config.baseUrl, fields.model || config.model, params)
   const res = await db.insert(schema.sysTask).values({
     type,
     ...fields,
     provider: config.provider,
     configId: config.id,
     configBaseUrl: config.baseUrl,
-    stage: 'submitting',
+    stage: 'queued',
     params: JSON.stringify(params),
+    costInfo: initialCost ? JSON.stringify(initialCost) : null,
     status: 'processing',
     createdAt: ts,
     updatedAt: ts,
   })
 
   const id = getInsertId(res)
-  runBackground(id, () => processTask(id, config))
+  enqueueGenerationTask(id, type, config, () => processTask(id, config))
   return id
 }
 
@@ -250,10 +328,10 @@ async function processTask(id: number, config: AIConfig) {
       const resolvedFirstFrameUrl = await normalizeVideoReferenceUrl(params.firstFrameUrl)
       const resolvedLastFrameUrl = await normalizeVideoReferenceUrl(params.lastFrameUrl)
       const resolvedReferenceImageUrls = await normalizeVideoReferenceUrls(params.referenceImageUrls)
-      // 视频使用公网地址；短音色按厂商能力使用 data URL 或公网地址。
-      const resolvedReferenceVideoUrls = resolvePublicMediaUrls(params.referenceVideoUrls, 'video')
+      // 视频使用公网地址或云存储临时中转；短音色按厂商能力使用 data URL 或公网/中转地址。
+      const resolvedReferenceVideoUrls = await resolvePublicMediaUrls(params.referenceVideoUrls, 'video')
       const resolvedReferenceAudioUrls = await resolveReferenceAudioUrls(params.referenceAudioUrls, config.provider)
-      const resolvedReferenceFileUrl = resolvePublicMediaUrl(params.referenceFileUrl, 'file')
+      const resolvedReferenceFileUrl = await resolvePublicMediaUrl(params.referenceFileUrl, 'file')
       ;({ url, method, headers, body } = adapter.buildGenerateRequest(config, {
         id: record.id,
         model: record.model,
@@ -292,12 +370,24 @@ async function processTask(id: number, config: AIConfig) {
       body: isMultipart ? `[multipart/form-data: ${[...(body as FormData).keys()].join(', ')}]` : body,
     })
 
-    const resp = await fetch(url, {
-      method,
-      headers,
-      body: isMultipart ? (body as FormData) : JSON.stringify(body),
-      signal: AbortSignal.timeout(600_000),
-    })
+    // 上游 429 速率限制自适应指数退避重试（解析 Retry-After，最多重试 3 次）
+    let resp!: Response
+    const maxSubmitAttempts = 4
+    for (let attempt = 0; attempt < maxSubmitAttempts; attempt++) {
+      resp = await fetch(url, {
+        method,
+        headers,
+        body: isMultipart ? (body as FormData) : JSON.stringify(body),
+        signal: AbortSignal.timeout(600_000),
+      })
+      if (resp.status !== 429 || attempt === maxSubmitAttempts - 1) break
+      const retryHeader = Number(resp.headers.get('Retry-After'))
+      const waitMs = Number.isFinite(retryHeader) && retryHeader > 0
+        ? Math.min(retryHeader * 1000, 30_000)
+        : [2_000, 5_000, 10_000][attempt] ?? 10_000
+      logTaskWarn(label, 'rate-limited-retry', { id, provider: config.provider, attempt: attempt + 1, waitMs })
+      await new Promise(r => setTimeout(r, waitMs))
+    }
 
     // Firemux 在响应头提供内部任务编号；即使 JSON 响应体中断也能查询原任务。
     const gatewayTaskId = resp.headers.get('X-Firemux-Task-Id') || resp.headers.get('X-Huobao-Task-Id')
@@ -316,7 +406,7 @@ async function processTask(id: number, config: AIConfig) {
 
       if (!isAsync && imageUrl) {
         logTaskProgress(label, 'sync-complete', { id, imageUrl })
-        await handleImageComplete(record, imageUrl)
+        await handleImageComplete(record, imageUrl, { rawResult: result, responseHeaders: resp.headers })
         return
       }
 
@@ -325,7 +415,7 @@ async function processTask(id: number, config: AIConfig) {
         const b64 = adapter.extractImageBase64(result)
         if (b64) {
           logTaskProgress(label, 'sync-base64-complete', { id, mimeType: b64.mimeType })
-          await handleImageCompleteBase64(record, b64.data, b64.mimeType)
+          await handleImageCompleteBase64(record, b64.data, b64.mimeType, { rawResult: result, responseHeaders: resp.headers })
           return
         }
         throw new Error('No image URL or base64 data in response')
@@ -345,7 +435,7 @@ async function processTask(id: number, config: AIConfig) {
 
     if (!isAsync && videoUrl) {
       logTaskProgress(label, 'sync-complete', { id, videoUrl })
-      await handleVideoComplete(record, videoUrl, duration ?? params.duration)
+      await handleVideoComplete(record, videoUrl, duration ?? params.duration, { rawResult: result, responseHeaders: resp.headers })
       return
     }
 
@@ -370,7 +460,7 @@ async function failTask(id: number, message: string, code?: string) {
   message = safeTaskError(message)
   logTaskError('SysTask', 'failed', { id, error: message })
   await db.update(schema.sysTask)
-    .set({ status: 'failed', errorMsg: safeTaskError(message), ...(code ? { errorCode: code } : {}), updatedAt: now() })
+    .set({ status: 'failed', costInfo: null, errorMsg: safeTaskError(message), ...(code ? { errorCode: code } : {}), updatedAt: now() })
     .where(eq(schema.sysTask.id, id))
 }
 
@@ -388,7 +478,7 @@ async function pollTask(record: SysTaskRecord, config: AIConfig, taskId: string)
       await failTask(record.id, 'Timeout: Polling exceeded 10 minutes')
       return
     }
-    await new Promise(r => setTimeout(r, profile.intervalMs))
+    await new Promise(r => setTimeout(r, getPollDelayMs(type, i, profile.intervalMs)))
     try {
       const { url, method, headers } = adapter.buildPollRequest(config, taskId)
       logTaskProgress(label, 'poll-request', {
@@ -420,7 +510,7 @@ async function pollTask(record: SysTaskRecord, config: AIConfig, taskId: string)
         if (type === 'image') {
           if (pollResp.imageUrl) {
             logTaskSuccess(label, 'poll-complete', { id: record.id, taskId, imageUrl: pollResp.imageUrl })
-            await handleImageComplete(record, pollResp.imageUrl)
+            await handleImageComplete(record, pollResp.imageUrl, { rawResult: result, responseHeaders: resp.headers })
             return
           }
           if (adapter.provider === 'gemini') {
@@ -428,13 +518,13 @@ async function pollTask(record: SysTaskRecord, config: AIConfig, taskId: string)
             const b64 = (adapter as ReturnType<typeof getImageAdapter>).extractImageBase64(result)
             if (b64) {
               logTaskSuccess(label, 'poll-base64-complete', { id: record.id, taskId, mimeType: b64.mimeType })
-              await handleImageCompleteBase64(record, b64.data, b64.mimeType)
+              await handleImageCompleteBase64(record, b64.data, b64.mimeType, { rawResult: result, responseHeaders: resp.headers })
               return
             }
           }
         } else if (pollResp.videoUrl) {
           logTaskSuccess(label, 'poll-complete', { id: record.id, taskId, videoUrl: pollResp.videoUrl })
-          await handleVideoComplete(record, pollResp.videoUrl, pollResp.duration)
+          await handleVideoComplete(record, pollResp.videoUrl, pollResp.duration, { rawResult: result, responseHeaders: resp.headers })
           return
         }
       }
@@ -458,35 +548,72 @@ async function pollTask(record: SysTaskRecord, config: AIConfig, taskId: string)
   await failTask(record.id, 'Timeout: polling attempts exhausted')
 }
 
-async function handleImageComplete(record: SysTaskRecord, imageUrl: string) {
+async function handleImageComplete(
+  record: SysTaskRecord,
+  imageUrl: string,
+  meta?: { rawResult?: any; responseHeaders?: Headers | null },
+) {
   const localPath = await downloadFile(imageUrl, 'images')
   // 列表页缩略图（前端按命名约定推导地址，失败不影响主流程）
   await generateImageThumb(localPath)
 
+  const params = parseTaskParams(record.params)
+  const cost = await estimateTaskFiremuxCost('image', record.configBaseUrl, record.model, params, meta)
   await db.update(schema.sysTask)
-    .set({ resultUrl: imageUrl, localPath, status: 'completed', completedAt: now(), updatedAt: now() })
+    .set({
+      resultUrl: imageUrl,
+      localPath,
+      ...(cost ? { costInfo: JSON.stringify(cost) } : {}),
+      status: 'completed',
+      completedAt: now(),
+      updatedAt: now(),
+    })
     .where(eq(schema.sysTask.id, record.id))
 
-  logTaskSuccess('ImageTask', 'downloaded', { id: record.id, provider: record.provider, localPath })
+  logTaskSuccess('ImageTask', 'downloaded', {
+    id: record.id,
+    provider: record.provider,
+    localPath,
+    ...(cost ? { costUsd: cost.cost_usd, costCny: cost.cost_cny } : {}),
+  })
 
   await writeBackImageAssets(record, localPath)
 }
 
-async function handleImageCompleteBase64(record: SysTaskRecord, base64Data: string, mimeType: string) {
+async function handleImageCompleteBase64(
+  record: SysTaskRecord,
+  base64Data: string,
+  mimeType: string,
+  meta?: { rawResult?: any; responseHeaders?: Headers | null },
+) {
   const localPath = await saveBase64Image(base64Data, mimeType, 'images')
   await generateImageThumb(localPath)
 
+  const params = parseTaskParams(record.params)
+  const cost = await estimateTaskFiremuxCost('image', record.configBaseUrl, record.model, params, meta)
   await db.update(schema.sysTask)
-    .set({ localPath, status: 'completed', completedAt: now(), updatedAt: now() })
+    .set({
+      localPath,
+      ...(cost ? { costInfo: JSON.stringify(cost) } : {}),
+      status: 'completed',
+      completedAt: now(),
+      updatedAt: now(),
+    })
     .where(eq(schema.sysTask.id, record.id))
 
-  logTaskSuccess('ImageTask', 'saved-base64', { id: record.id, provider: record.provider, mimeType, localPath })
+  logTaskSuccess('ImageTask', 'saved-base64', {
+    id: record.id,
+    provider: record.provider,
+    mimeType,
+    localPath,
+    ...(cost ? { costUsd: cost.cost_usd, costCny: cost.cost_cny } : {}),
+  })
 
   await writeBackImageAssets(record, localPath)
 }
 
-// 图片完成后回写业务表：分镜(按 frameType)、角色、场景、道具
-async function writeBackImageAssets(record: SysTaskRecord, localPath: string) {
+// 图片完成后回写业务表：分镜(按 frameType)、角色造型卡、角色默认形象、场景、道具
+export async function writeBackImageAssets(record: SysTaskRecord, localPath: string) {
   const params = parseTaskParams(record.params)
   if (record.storyboardId) {
     const frameType = imageFrameSlot(params.frameType)
@@ -499,7 +626,14 @@ async function writeBackImageAssets(record: SysTaskRecord, localPath: string) {
       await db.update(schema.storyboards).set(sbUpdate).where(eq(schema.storyboards.id, record.storyboardId))
     }
   }
-  if (record.characterId && !await hasNewerImageTask(record, eq(schema.sysTask.characterId, record.characterId))) {
+  const stylingId = record.stylingId ?? (Number.isInteger(params.stylingId) ? Number(params.stylingId) : null)
+  if (stylingId) {
+    if (!await hasNewerImageTask(record, eq(schema.sysTask.stylingId, stylingId))) {
+      await db.update(schema.characterStylings)
+        .set({ imageUrl: localPath, localPath, updatedAt: now() })
+        .where(eq(schema.characterStylings.id, stylingId))
+    }
+  } else if (record.characterId && !await hasNewerImageTask(record, and(eq(schema.sysTask.characterId, record.characterId), isNull(schema.sysTask.stylingId))!)) {
     await db.update(schema.characters).set({ imageUrl: localPath, updatedAt: now() }).where(eq(schema.characters.id, record.characterId))
   }
   if (record.sceneId && !await hasNewerImageTask(record, eq(schema.sysTask.sceneId, record.sceneId))) {
@@ -541,11 +675,29 @@ async function hasNewerImageTask(record: SysTaskRecord, condition: SQL<unknown>,
   return conflicts
 }
 
-async function handleVideoComplete(record: SysTaskRecord, videoUrl: string, duration: number | null | undefined) {
+async function handleVideoComplete(
+  record: SysTaskRecord,
+  videoUrl: string,
+  duration: number | null | undefined,
+  meta?: { rawResult?: any; responseHeaders?: Headers | null },
+) {
   // 先落库地址与实际时长；后续下载失败仍可恢复，且不重新提交生成。
-  const params = { ...parseTaskParams(record.params), resultDuration: duration }
-  await db.update(schema.sysTask).set({ resultUrl: videoUrl, params: JSON.stringify(params),
-    stage: 'downloading', status: 'processing', errorCode: null, errorMsg: null, updatedAt: now() })
+  const params: Record<string, any> = { ...parseTaskParams(record.params), resultDuration: duration }
+  const cost = await estimateTaskFiremuxCost('video', record.configBaseUrl, record.model, params, {
+    duration: duration ?? params.duration,
+    rawResult: meta?.rawResult,
+    responseHeaders: meta?.responseHeaders,
+  })
+  await db.update(schema.sysTask).set({
+    resultUrl: videoUrl,
+    params: JSON.stringify(params),
+    ...(cost ? { costInfo: JSON.stringify(cost) } : {}),
+    stage: 'downloading',
+    status: 'processing',
+    errorCode: null,
+    errorMsg: null,
+    updatedAt: now(),
+  })
     .where(eq(schema.sysTask.id, record.id))
   try {
     const localPath = record.localPath && fs.existsSync(getAbsolutePath(record.localPath))
@@ -559,9 +711,26 @@ async function handleVideoComplete(record: SysTaskRecord, videoUrl: string, dura
       if (record.storyboardId && !newer) tx.update(schema.storyboards)
         .set({ videoUrl: localPath, duration: duration || undefined, updatedAt: now() })
         .where(eq(schema.storyboards.id, record.storyboardId)).run()
-      tx.update(schema.sysTask).set({ localPath, status: 'completed', stage: 'completed', errorCode: null,
-        errorMsg: null, completedAt: now(), updatedAt: now() }).where(eq(schema.sysTask.id, record.id)).run()
+      tx.update(schema.sysTask).set({
+        localPath,
+        ...(cost ? { costInfo: JSON.stringify(cost) } : {}),
+        status: 'completed',
+        stage: 'completed',
+        errorCode: null,
+        errorMsg: null,
+        completedAt: now(),
+        updatedAt: now(),
+      }).where(eq(schema.sysTask.id, record.id)).run()
     })
+    if (cost) {
+      logTaskSuccess('VideoTask', 'firemux-cost', {
+        id: record.id,
+        model: cost.model,
+        costUsd: cost.cost_usd,
+        costCny: cost.cost_cny,
+        breakdown: cost.breakdown,
+      })
+    }
   } catch (error) {
     await failTask(record.id, safeTaskError(error), 'delivery_failed')
   }
@@ -622,6 +791,14 @@ export async function resumeInterruptedTasks() {
   for (const task of tasks) {
     if (task.type === 'video' && (task.taskId || task.resultUrl)) {
       try { await recoverVideoTask(task.id) } catch (error) { await failTask(task.id, safeTaskError(error), 'recovery_failed') }
+    } else if (task.stage === 'queued' && task.configId && !task.taskId && !task.resultUrl) {
+      // 排队中尚未向上游发送请求即重启的任务：安全重新入队，不会重复计费
+      const cfg = await getConfigById(task.configId)
+      if (cfg) {
+        enqueueGenerationTask(task.id, task.type as TaskType, cfg, () => processTask(task.id, cfg))
+      } else {
+        await failTask(task.id, '服务重启且原服务配置已停用，排队任务已取消', 'interrupted')
+      }
     } else {
       await failTask(task.id, task.type === 'video' ? '服务中断，提交结果待确认，请先核对上游记录' : '服务重启，生成任务中断，请重试',
         task.type === 'video' ? 'submission_unknown' : 'interrupted')
@@ -702,33 +879,37 @@ async function normalizeVideoReferenceUrls(refs: string[] | null | undefined): P
 }
 
 /**
- * 将参考视频/音频解析为 Seedance API 可访问的 URL。
- * http(s)/dataURL 直通；本地 static 路径需要 PUBLIC_BASE_URL 拼成公网地址，
- * 未配置时抛出可操作的中文错误（落入 catch 写入 error_msg 供前端展示）。
+ * 将参考视频/音频/文件解析为上游视频生成 API 可访问的 URL。
+ * http(s)/dataURL 直通；本地 static 路径优先走 PUBLIC_BASE_URL，其次自动走 S3/R2/OSS/COS 云中转，
+ * 两者均未配置时抛出可操作的中文指引。
  */
-function resolvePublicMediaUrl(value: string | null | undefined, kind: 'video' | 'audio' | 'file'): string | null {
+async function resolvePublicMediaUrl(value: string | null | undefined, kind: 'video' | 'audio' | 'file'): Promise<string | null> {
   const raw = String(value || '').trim()
   if (!raw) return null
   if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:')) return raw
   if (raw.startsWith('static/') || raw.startsWith('/static/')) {
     const base = (process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '')
-    if (!base) {
-      const label = kind === 'video' ? '视频' : kind === 'audio' ? '音频' : '文件'
-      throw new Error(
-        `参考${label}为本地路径 ${raw}，但后端未配置 PUBLIC_BASE_URL，上游视频生成 API 无法访问内网地址。` +
-        `请在 backend/.env 配置 PUBLIC_BASE_URL（如 https://your-domain.com）后重试，或改用公网 URL。`,
-      )
+    if (base) {
+      const p = raw.startsWith('/') ? raw : `/${raw}`
+      return signPublicStaticUrl(`${base}${p}`)
     }
-    const p = raw.startsWith('/') ? raw : `/${raw}`
-    return `${base}${p}`
+    if (isMediaRelayReady()) {
+      return uploadLocalMediaToRelay(raw)
+    }
+    const label = kind === 'video' ? '视频' : kind === 'audio' ? '音频' : '文件'
+    throw new Error(
+      `参考${label}为本地路径 ${raw}，但当前未配置 PUBLIC_BASE_URL 且未启用云存储临时中转，上游视频生成 API 无法访问内网地址。` +
+      `请前往「设置 → 存储位置」配置云存储中转（R2/OSS/COS/S3），或在服务器 .env 配置 PUBLIC_BASE_URL。`,
+    )
   }
   return raw
 }
 
-function resolvePublicMediaUrls(refs: string[] | null | undefined, kind: 'video' | 'audio'): string[] {
+async function resolvePublicMediaUrls(refs: string[] | null | undefined, kind: 'video' | 'audio'): Promise<string[]> {
   if (!Array.isArray(refs) || !refs.length) return []
   const items = Array.from(new Set(refs.map((item) => String(item || '').trim()).filter(Boolean)))
-  return items.map((item) => resolvePublicMediaUrl(item, kind)).filter((item): item is string => !!item)
+  const resolved = await Promise.all(items.map((item) => resolvePublicMediaUrl(item, kind)))
+  return resolved.filter((item): item is string => !!item)
 }
 
 function normalizeStoredVideoResolution(resolution: string | null | undefined): string | undefined {

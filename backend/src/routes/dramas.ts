@@ -3,6 +3,7 @@ import { and, eq, isNull, like, desc } from 'drizzle-orm'
 import { db, getInsertId, schema } from '../db/index.js'
 import { success, badRequest, notFound, created, now } from '../utils/response.js'
 import { toSnakeCase, toSnakeCaseArray } from '../utils/transform.js'
+import { serializeCharactersWithStylings } from '../services/character-stylings.js'
 
 const app = new Hono()
 
@@ -28,8 +29,9 @@ app.get('/', async (c) => {
   const enriched = await Promise.all(items.map(async (drama) => {
     const eps = await db.select().from(schema.episodes)
       .where(and(eq(schema.episodes.dramaId, drama.id), isNull(schema.episodes.deletedAt)))
-    const chars = await db.select().from(schema.characters)
-      .where(eq(schema.characters.dramaId, drama.id))
+    const chars = (await db.select().from(schema.characters)
+      .where(eq(schema.characters.dramaId, drama.id)))
+      .filter(ch => !ch.deletedAt)
     const scns = await db.select().from(schema.scenes)
       .where(eq(schema.scenes.dramaId, drama.id))
     return {
@@ -37,7 +39,7 @@ app.get('/', async (c) => {
       tags: drama.tags ? JSON.parse(drama.tags) : [],
       total_episodes: eps.length,
       episodes: toSnakeCaseArray(eps),
-      characters: toSnakeCaseArray(chars),
+      characters: await serializeCharactersWithStylings(chars),
       scenes: toSnakeCaseArray(scns),
     }
   }))
@@ -93,8 +95,9 @@ app.get('/:id', async (c) => {
 
   const eps = await db.select().from(schema.episodes)
     .where(and(eq(schema.episodes.dramaId, id), isNull(schema.episodes.deletedAt)))
-  const chars = await db.select().from(schema.characters)
-    .where(eq(schema.characters.dramaId, id))
+  const chars = (await db.select().from(schema.characters)
+    .where(eq(schema.characters.dramaId, id)))
+    .filter(ch => !ch.deletedAt)
   const scns = await db.select().from(schema.scenes)
     .where(eq(schema.scenes.dramaId, id))
   const prps = await db.select().from(schema.props)
@@ -104,7 +107,7 @@ app.get('/:id', async (c) => {
     ...toSnakeCase(drama),
     tags: drama.tags ? JSON.parse(drama.tags) : [],
     episodes: toSnakeCaseArray(eps),
-    characters: toSnakeCaseArray(chars),
+    characters: await serializeCharactersWithStylings(chars),
     scenes: toSnakeCaseArray(scns),
     props: toSnakeCaseArray(prps),
   })

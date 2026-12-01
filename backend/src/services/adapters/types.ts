@@ -79,6 +79,8 @@ export interface AIConfig {
   baseUrl: string
   apiKey: string
   model: string
+  temperature?: number | null
+  maxConcurrency?: number | null
 }
 
 export interface ImageGenerationRecord {

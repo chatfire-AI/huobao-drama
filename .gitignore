@@ -3,6 +3,7 @@ node_modules/
 
 # Build output
 dist/
+backend/dist/
 
 # IDE
 .idea/

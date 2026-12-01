@@ -34,7 +34,8 @@
                 <component v-else :is="groupIcon(opt.kind)" :size="12" :stroke-width="2" />
               </span>
               <span class="mention-name">{{ opt.trigger || '@' }}{{ opt.label }}</span>
-              <span class="mention-type">{{ opt.group }}</span>
+              <span v-if="opt.unbound" class="mention-unbound-tag">{{ opt.unboundLabel || '选中即绑' }}</span>
+              <span v-else class="mention-type">{{ opt.group }}</span>
             </button>
           </template>
         </template>
@@ -63,7 +64,7 @@ const props = defineProps({
   placeholder: { type: String, default: '' },
   inputClass: { type: String, default: '' },
 })
-const emit = defineEmits(['update:modelValue', 'commit'])
+const emit = defineEmits(['update:modelValue', 'commit', 'pick'])
 
 const wrapEl = ref(null)
 const taEl = ref(null)
@@ -282,7 +283,30 @@ function pick(opt) {
   const insert = `${mentionToken(opt)}${opt.trigger === '#' ? '' : ' '}`
   const next = before + insert + after
   setText(next, before.length + insert.length)
+  emit('pick', opt)
 }
+
+function insertToken(token) {
+  const ta = taEl.value
+  const current = text.value || ''
+  if (!ta) {
+    const suffix = current && !/\s$/.test(current) ? ' ' : ''
+    const next = `${current}${suffix}${token} `
+    setText(next, next.length)
+    return
+  }
+  const start = typeof ta.selectionStart === 'number' ? ta.selectionStart : current.length
+  const end = typeof ta.selectionEnd === 'number' ? ta.selectionEnd : start
+  const before = current.slice(0, start)
+  const after = current.slice(end)
+  const leadSpace = before && !/[\s，,。：:（(]$/.test(before) ? ' ' : ''
+  const trailSpace = after && !/^[\s，,。！？!?）)]/.test(after) ? ' ' : (after ? '' : ' ')
+  const inserted = `${leadSpace}${token}${trailSpace}`
+  const next = before + inserted + after
+  setText(next, before.length + inserted.length)
+}
+
+defineExpose({ insertToken })
 
 function onBlur(e) {
   closeMention()
@@ -343,21 +367,27 @@ function onBlur(e) {
   color: var(--tag-success-text);
   background: var(--success-bg);
 }
+.mention-backdrop :deep(.mention-token-prop) {
+  color: var(--slate-amber);
+  background: var(--slate-amber-bg);
+}
 .mention-backdrop :deep(.mention-token-voice) {
-  color: var(--tag-success-text);
-  background: var(--success-bg);
+  color: var(--slate-amber);
+  background: var(--slate-amber-bg);
 }
 .mention-dropdown {
   position: fixed;
   z-index: var(--z-menu);
-  width: 240px;
-  max-height: 220px;
+  width: 248px;
+  max-height: 232px;
   overflow-y: auto;
   padding: 5px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-overlay);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  box-shadow: var(--shadow-lg), var(--inset-highlight);
 }
 .mention-group-label {
   padding: 6px 8px 3px;
@@ -419,6 +449,15 @@ function onBlur(e) {
   flex-shrink: 0;
   font-size: 10px;
   color: var(--text-3);
+}
+.mention-unbound-tag {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: var(--accent-text);
+  background: var(--accent-bg);
 }
 .mention-empty {
   padding: 10px;

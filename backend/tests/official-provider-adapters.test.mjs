@@ -56,7 +56,7 @@ test('backend rejects unsupported providers at DB and route boundaries', () => {
   const route = read('src/routes/aiConfigs.ts')
 
   assert.match(ai, /officialProviders/)
-  assert.match(ai, /text:\s*\[\s*'openai',\s*'gemini',\s*'volcengine'\s*\]/)
+  assert.match(ai, /text:\s*\[\s*'openai',\s*'gemini',\s*'anthropic',\s*'volcengine'\s*\]/)
   assert.match(ai, /image:\s*\[\s*'openai',\s*'gemini',\s*'volcengine'\s*\]/)
   assert.match(ai, /video:\s*\[\s*'volcengine',\s*'minimax',\s*'aliyun'\s*\]/)
   assert.doesNotMatch(ai, /'deepseek'/)
@@ -178,10 +178,11 @@ test('new image and video models use their current API shapes', () => {
   assert.match(geminiImage, /\/v1beta'[\s\S]*'\/interactions'/)
   assert.match(geminiImage, /response_format/)
   assert.doesNotMatch(geminiImage, /Authorization': `Bearer/)
-  assert.match(volcVideo, /doubao-seedance-2-0-mini-260615/)
-  // Seedance 2.0 多模态能力
-  assert.match(volcVideo, /SEEDANCE2_MODEL_PREFIX/)
-  assert.match(volcVideo, /startsWith\(SEEDANCE2_MODEL_PREFIX\)/)
+  assert.match(volcVideo, /doubao-seedance-2-5-flash-261115/)
+  // Seedance 2.0 / 2.5 多模态能力
+  assert.match(volcVideo, /SEEDANCE2_MODEL_PREFIXES/)
+  assert.match(volcVideo, /doubao-seedance-2-0/)
+  assert.match(volcVideo, /doubao-seedance-2-5/)
   assert.match(volcVideo, /reference_video/)
   assert.match(volcVideo, /reference_audio/)
   assert.match(volcVideo, /generate_audio:\s*record\.generateAudio/)

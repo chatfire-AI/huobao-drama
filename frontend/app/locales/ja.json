@@ -904,6 +904,25 @@
       "transferring": "動画生成済み・転送中",
       "awaitingDelivery": "動画生成済み・配信待ち",
       "restoreHint": "既存のタスクを復旧し、重複生成を避けます"
+    },
+    "styling": {
+      "defaultTab": "基本スタイル",
+      "addCard": "衣装カード追加",
+      "addShort": "衣装",
+      "countBadge": "{n} スタイル",
+      "namePlaceholder": "スタイル名（例：ドレス / 負傷状態）",
+      "nameLabel": "スタイルカード名",
+      "deleteCard": "このカードを削除",
+      "confirmDeleteCard": "スタイルカード「{name}」を削除しますか？使用中のカットは基本スタイルに戻ります。",
+      "created": "スタイルカード「{name}」を追加しました",
+      "deleted": "スタイルカードを削除しました",
+      "nameRequired": "スタイルカード名を入力してください",
+      "anchorReady": "基本立ち絵を参照して顔立ちを固定します",
+      "anchorPending": "先に「基本スタイル」を生成すると顔立ちの一貫性が向上します",
+      "sharedAppearanceLabel": "固定外見（全スタイル共通の顔立ち・体型）",
+      "variantStylingLabel": "このスタイルの装い（髪型・衣装・メイク・装飾）",
+      "shotSelectTitle": "このカットのスタイルを切り替え",
+      "pendingShort": "未生成"
     }
   },
   "errors": {

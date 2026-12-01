@@ -11,16 +11,14 @@ RUN node -e "const fs=require('fs');const l=JSON.parse(fs.readFileSync('package-
 COPY frontend/ ./
 RUN npm run generate
 
-# ===== 后端构建：安装依赖（含原生模块编译） =====
+# ===== 后端构建：esbuild 单文件打包 + 裁剪开发依赖 =====
 FROM node:22-bookworm AS backend-build
 WORKDIR /build/backend
 COPY backend/package.json backend/package-lock.json ./
 RUN node -e "const fs=require('fs');const l=JSON.parse(fs.readFileSync('package-lock.json'));for(const p of Object.values(l.packages||{}))delete p.resolved;fs.writeFileSync('package-lock.json',JSON.stringify(l,null,2))" \
   && npm ci --no-audit --no-fund --registry=https://registry.npmjs.org
 COPY backend/ ./
-# 运行时与既有服务器部署一致走 tsx（源码存在 bundler 风格无扩展名 import，tsc 产物 node 直跑不可行）；
-# tsx 是 devDependency，prune 后单独补装
-RUN npm prune --omit=dev && npm i tsx@^4.21.0 --no-save --no-audit --no-fund --registry=https://registry.npmjs.org
+RUN npm run bundle && npm prune --omit=dev
 
 # ===== 运行时 =====
 FROM node:22-bookworm-slim
@@ -46,10 +44,9 @@ RUN sed -i "s|http://deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list.d/deb
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY --from=backend-build /build/backend/src ./backend/src
+COPY --from=backend-build /build/backend/dist ./backend/dist
 COPY --from=backend-build /build/backend/node_modules ./backend/node_modules
 COPY --from=backend-build /build/backend/package.json ./backend/package.json
-COPY --from=backend-build /build/backend/tsconfig.json ./backend/tsconfig.json
 # workspace 模板（skills/prompts），entrypoint copy-once 到数据卷后可在线编辑
 COPY backend/workspace ./workspace-template
 COPY --from=frontend-build /build/frontend/.output/public ./frontend-dist

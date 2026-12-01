@@ -21,7 +21,8 @@ export class OpenAIImageAdapter implements ImageProviderAdapter {
   buildGenerateRequest(config: AIConfig, record: ImageGenerationRecord): ProviderRequest {
     const model = record.model || config.model || 'gpt-image-2'
     const isGptImage = model.startsWith('gpt-image-')
-    const isGptImage2 = model === 'gpt-image-2'
+    // 兼容 gpt-image-2、gpt-image-2.5-flare/sunburst、gpt-image-2.6-flare/sunburst 等 2.x 系列
+    const isGptImage2 = /^gpt-image-2(?:\.|$|-)/.test(model)
     const size = isGptImage2
       ? this.normalizeGptImage2Size(record.size)
       : isGptImage

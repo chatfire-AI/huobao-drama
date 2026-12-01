@@ -5,9 +5,19 @@ import { success, notFound, created, badRequest, now } from '../utils/response.j
 import { toSnakeCase } from '../utils/transform.js'
 import { joinProviderUrl } from '../services/adapters/url.js'
 import { isOfficialProvider, parseConfigTemperature } from '../services/ai.js'
+import { getFiremuxPricingSnapshot, isFiremuxBaseUrl } from '../services/firemux-pricing.js'
+import { assertSafeProbeUrl, SsrfBlockedError } from '../utils/ssrf-guard.js'
 import { redactUrl, logTaskError, logTaskProgress, logTaskSuccess } from '../utils/task-logger.js'
 
 const app = new Hono()
+
+/** 脱敏 API Key：保留前缀与后 4 位供核对，不向客户端下发明文密钥 */
+export function maskApiKey(raw?: string | null): string {
+  const s = String(raw || '').trim()
+  if (!s) return ''
+  if (s.length <= 8) return '****'
+  return `${s.slice(0, 3)}****${s.slice(-4)}`
+}
 
 /** 归一化 temperature 入参：null=未设置；合法值 0~2；非法抛错 */
 function normalizeTemperature(v: any): number | null {
@@ -17,10 +27,15 @@ function normalizeTemperature(v: any): number | null {
   return n
 }
 
-/** 把 settings JSON 中的 temperature 透出为顶层字段，便于前端直接读写 */
+/** 把 settings JSON 中的 temperature 透出为顶层字段，并对 api_key 执行全链路脱敏 */
 function withParsedFields(r: any) {
+  const hasApiKey = Boolean(String(r.apiKey || '').trim())
   return {
     ...toSnakeCase(r),
+    api_key: '',
+    has_api_key: hasApiKey,
+    api_key_masked: maskApiKey(r.apiKey),
+    is_firemux: isFiremuxBaseUrl(r.baseUrl),
     model: r.model ? JSON.parse(r.model) : [],
     temperature: parseConfigTemperature(r.settings),
   }
@@ -42,6 +57,15 @@ function geminiHeaders(apiKey?: string, withJson = false) {
   return headers
 }
 
+function anthropicHeaders(apiKey?: string, withJson = false) {
+  const headers: Record<string, string> = {
+    'anthropic-version': '2023-06-01',
+  }
+  if (apiKey) headers['x-api-key'] = apiKey
+  if (withJson) headers['Content-Type'] = 'application/json'
+  return headers
+}
+
 function buildProbe(serviceType: string, provider: string, baseUrl: string, model?: string, apiKey?: string) {
   const p = provider.toLowerCase()
   const m = model || ''
@@ -58,6 +82,20 @@ function buildProbe(serviceType: string, provider: string, baseUrl: string, mode
       url: url.toString(),
       headers: geminiHeaders(apiKey, true),
       body: { contents: [{ parts: [{ text: 'hi' }] }] },
+    }
+  }
+
+  if (p === 'anthropic') {
+    const modelName = m || 'claude-sonnet-5-5'
+    return {
+      method: 'POST',
+      url: joinProviderUrl(baseUrl, '/v1', '/messages'),
+      headers: anthropicHeaders(apiKey, true),
+      body: {
+        model: modelName,
+        max_tokens: 16,
+        messages: [{ role: 'user', content: 'hi' }],
+      },
     }
   }
 
@@ -147,12 +185,21 @@ app.post('/', async (c) => {
     }
   }
 
+  let resolvedApiKey = String(body.api_key || '').trim()
+  if (!resolvedApiKey && body.reuse_key_from_config_id) {
+    const [donor] = await db.select().from(schema.aiServiceConfigs)
+      .where(eq(schema.aiServiceConfigs.id, Number(body.reuse_key_from_config_id)))
+    if (donor?.apiKey && isFiremuxBaseUrl(donor.baseUrl) && isFiremuxBaseUrl(body.base_url)) {
+      resolvedApiKey = donor.apiKey
+    }
+  }
+
   const res = await db.insert(schema.aiServiceConfigs).values({
     serviceType: body.service_type,
     provider: body.provider,
     name: body.name || `${body.provider}-${body.service_type}`,
     baseUrl: body.base_url || '',
-    apiKey: body.api_key || '',
+    apiKey: resolvedApiKey,
     model: JSON.stringify(body.model || []),
     priority: body.priority || 0,
     isActive: true,
@@ -177,9 +224,23 @@ app.post('/test', async (c) => {
     return badRequest(c, '不支持的 service_type/provider')
   }
 
+  // 编辑态未重填明文 api_key 时，允许按配置 id 读取库内密钥探测
+  let effectiveApiKey = typeof body.api_key === 'string' ? body.api_key.trim() : ''
+  if (!effectiveApiKey && body.id) {
+    const [saved] = await db.select().from(schema.aiServiceConfigs).where(eq(schema.aiServiceConfigs.id, Number(body.id)))
+    if (saved) effectiveApiKey = saved.apiKey || ''
+  }
+
   const model = Array.isArray(body.model) ? body.model[0] : body.model
-  const probe = buildProbe(body.service_type, body.provider, body.base_url, model, body.api_key)
+  const probe = buildProbe(body.service_type, body.provider, body.base_url, model, effectiveApiKey)
   const probeUrl = redactUrl(probe.url)
+
+  try {
+    await assertSafeProbeUrl(probe.url)
+  } catch (err) {
+    if (err instanceof SsrfBlockedError) return badRequest(c, err.message)
+    throw err
+  }
 
   logTaskProgress('AIConfig', 'probe-start', {
     serviceType: body.service_type,
@@ -193,6 +254,8 @@ app.post('/test', async (c) => {
       method: probe.method,
       headers: probe.headers,
       body: probe.body ? JSON.stringify(probe.body) : undefined,
+      redirect: 'error',
+      signal: AbortSignal.timeout(15_000),
     })
     const text = await resp.text()
     const reachable = [200, 204, 400, 401, 403].includes(resp.status)
@@ -239,6 +302,13 @@ app.post('/test', async (c) => {
   }
 })
 
+// GET /ai-configs/firemux-pricing — 返回缓存/实时的 Firemux 模型价格表（供前端预估与单价提示）
+app.get('/firemux-pricing', async (c) => {
+  const baseUrl = c.req.query('base_url') || undefined
+  const snapshot = await getFiremuxPricingSnapshot(baseUrl)
+  return success(c, snapshot)
+})
+
 // GET /ai-configs/:id
 app.get('/:id', async (c) => {
   const id = Number(c.req.param('id'))
@@ -266,7 +336,12 @@ app.put('/:id', async (c) => {
   if ('provider' in body) updates.provider = body.provider
   if ('name' in body) updates.name = body.name
   if ('base_url' in body) updates.baseUrl = body.base_url
-  if ('api_key' in body) updates.apiKey = body.api_key
+  // 脱敏保护：前端未输入新密钥（空串）时保留数据库已有密钥；仅显式 clear_api_key 时清空
+  if (body.clear_api_key === true) {
+    updates.apiKey = ''
+  } else if (typeof body.api_key === 'string' && body.api_key.trim() !== '') {
+    updates.apiKey = body.api_key.trim()
+  }
   if ('model' in body) updates.model = JSON.stringify(body.model)
   if ('priority' in body) updates.priority = body.priority
   if ('is_active' in body) updates.isActive = body.is_active

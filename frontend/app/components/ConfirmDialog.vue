@@ -58,15 +58,16 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 .confirm-dialog {
   width: 400px;
   max-width: calc(100vw - 48px);
-  padding: 28px 24px 20px;
+  padding: 26px 24px 20px;
   align-items: center;
   text-align: center;
 }
 .confirm-icon {
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
   background: var(--action-danger-bg);
+  border: 1px solid rgba(239, 68, 68, 0.25);
   color: var(--action-danger);
   display: flex;
   align-items: center;
@@ -74,14 +75,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   margin-bottom: 14px;
 }
 .confirm-title {
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 15.5px;
+  font-weight: 650;
   letter-spacing: -0.01em;
   color: var(--text-0);
 }
 .confirm-message {
   margin-top: 8px;
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.65;
   color: var(--text-2);
   max-width: 320px;
@@ -96,8 +97,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 .confirm-actions .btn { flex: 1; }
 .confirm-danger-btn {
   background: var(--action-danger);
+  border-color: transparent;
   color: var(--on-accent);
 }
-.confirm-danger-btn:hover { background: var(--action-danger-solid-hover); color: var(--on-accent); }
+.confirm-danger-btn:hover { background: var(--action-danger-solid-hover); border-color: transparent; color: var(--on-accent); }
 .confirm-danger-btn:disabled { opacity: 0.6; }
 </style>

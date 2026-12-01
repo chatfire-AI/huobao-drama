@@ -10,6 +10,7 @@ const FILENAMES: Record<string, string> = {
   volcengine: 'volcengine-color.png',
   minimax: 'minimax-color.png',
   claude: 'claude-color.png',
+  anthropic: 'claude-color.png',
   deepseek: 'deepseek-color.png',
   doubao: 'doubao-color.png',
   moonshot: 'kimi-color.png',

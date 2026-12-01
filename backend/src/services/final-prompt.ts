@@ -13,6 +13,7 @@ import { buildAgentRequestContext } from '../agents/context.js'
 import { logTaskError, logTaskProgress } from '../utils/task-logger.js'
 
 type CharacterRow = typeof schema.characters.$inferSelect
+type CharacterStylingRow = typeof schema.characterStylings.$inferSelect
 type SceneRow = typeof schema.scenes.$inferSelect
 type PropRow = typeof schema.props.$inferSelect
 
@@ -42,6 +43,31 @@ export async function ensureCharacterFinalPrompt(char: CharacterRow, episodeId: 
     return fresh?.finalPrompt || ''
   } catch (err: any) {
     logTaskError('FinalPrompt', 'character-generate', { characterId: char.id, error: err.message })
+    return ''
+  }
+}
+
+/** 确保角色造型卡拥有三视图最终提示词（固定角色原样貌 appearance，仅替换妆造 styling），返回最终提示词 */
+export async function ensureCharacterStylingFinalPrompt(
+  char: CharacterRow,
+  stylingCard: CharacterStylingRow,
+  episodeId: number,
+  force = false,
+  opts?: PromptAgentOptions,
+): Promise<string> {
+  if (stylingCard.finalPrompt && !force) return stylingCard.finalPrompt
+  try {
+    logTaskProgress('FinalPrompt', 'character-styling-generate', { characterId: char.id, stylingId: stylingCard.id, episodeId })
+    await runPromptAgent(
+      episodeId,
+      char.dramaId,
+      `为角色「${char.name}」(character_id=${char.id}) 的造型卡「${stylingCard.name}」(styling_id=${stylingCard.id}) 生成三视图最终提示词。注意：五官、年龄感与体态必须严格保持该角色的固定样貌（appearance）不变，发型、服装、妆面与配饰全部采用该造型卡的妆造（styling），完成后调用 save_character_styling_final_prompt(styling_id=${stylingCard.id}, prompt=...) 保存。`,
+      opts,
+    )
+    const [fresh] = await db.select().from(schema.characterStylings).where(eq(schema.characterStylings.id, stylingCard.id))
+    return fresh?.finalPrompt || ''
+  } catch (err: any) {
+    logTaskError('FinalPrompt', 'character-styling-generate', { characterId: char.id, stylingId: stylingCard.id, error: err.message })
     return ''
   }
 }

@@ -98,21 +98,30 @@ function onPlay(event: Event) {
 </script>
 
 <style scoped>
-.character-voice { min-width: 0; display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; margin-top: 4px; cursor: default; }
-.voice-heading, .voice-label, .voice-file-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.character-voice {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+  padding-top: 9px;
+  margin-top: 2px;
+  cursor: default;
+}
+.voice-heading, .voice-label, .voice-file-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .voice-heading, .voice-file-row { justify-content: space-between; }
-.voice-label { color: var(--text-1); font-size: 12px; font-weight: 600; }
-.voice-label svg { color: var(--text-3); flex-shrink: 0; }
+.voice-label { color: var(--text-2); font-size: 11.5px; font-weight: 600; }
+.voice-label svg { color: var(--accent-text); flex-shrink: 0; }
 .voice-heading .btn { flex-shrink: 0; }
 .voice-file-input { display: none; }
-.voice-filename { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-2); }
-.voice-remove { flex-shrink: 0; background: none; border: none; padding: 4px; color: var(--text-3); font: inherit; font-size: 12px; cursor: pointer; transition: color 0.15s; }
+.voice-filename { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-family: var(--font-mono); color: var(--text-1); }
+.voice-remove { flex-shrink: 0; background: none; border: none; padding: 2px 4px; color: var(--text-3); font: inherit; font-size: 11px; cursor: pointer; transition: color 0.15s; }
 .voice-remove:hover { color: var(--action-danger); }
 .voice-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .voice-remove:disabled { opacity: 0.5; cursor: default; }
-.character-voice audio { display: block; width: 100%; min-width: 0; height: 36px; }
-.voice-hint, .voice-formats, .voice-error { margin: 0; font-size: 11px; line-height: 1.6; }
-.voice-hint { color: var(--text-2); }
-.voice-formats { color: var(--text-3); }
+.character-voice audio { display: block; width: 100%; min-width: 0; height: 30px; border-radius: 6px; }
+.voice-hint, .voice-formats, .voice-error { margin: 0; font-size: 10.5px; line-height: 1.45; }
+.voice-hint { color: var(--text-3); }
+.voice-formats { color: var(--text-3); opacity: 0.72; }
 .voice-error { color: var(--action-danger); }
 </style>

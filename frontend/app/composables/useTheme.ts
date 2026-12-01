@@ -1,14 +1,6 @@
-/**
- * 主题模式（模块级单例）
- * - 与 i18n.ts 同构：ssr:false，模块顶层读 localStorage 安全
- * - 模块顶层同步写 <html data-theme>，先于首帧执行，避免深色/浅色闪烁
- *   （不能用 app.vue onMounted——首帧之后才执行必闪）
- * - 跟随系统：matchMedia('(prefers-color-scheme: dark)')，Web/桌面（Electron
- *   默认 nativeTheme.themeSource='system'）通用，无需桌面桥
- */
 import { computed, readonly, ref, watch, type ComputedRef } from 'vue'
 
-export const THEME_STORAGE_KEY = 'huobao:theme'
+export const THEME_STORAGE_KEY = 'huobao:gallery-theme'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
 export type ResolvedTheme = 'light' | 'dark'
@@ -20,7 +12,7 @@ export function readStoredThemeMode(): ThemeMode {
     const v = localStorage.getItem(THEME_STORAGE_KEY)
     if (v && (THEME_MODES as string[]).includes(v)) return v as ThemeMode
   } catch { /* localStorage 不可用时回退默认 */ }
-  return 'system'
+  return 'light'
 }
 
 export function persistThemeMode(mode: ThemeMode) {
@@ -37,7 +29,9 @@ export const resolvedTheme: ComputedRef<ResolvedTheme> = computed(() =>
 )
 
 function applyTheme() {
+  if (typeof document === 'undefined') return
   document.documentElement.dataset.theme = resolvedTheme.value
+  document.documentElement.style.colorScheme = resolvedTheme.value
 }
 
 if (typeof window !== 'undefined') {
@@ -51,16 +45,14 @@ if (typeof window !== 'undefined') {
   watch(themeMode, applyTheme)
 }
 
-/** 切换主题模式并持久化（设置页外观卡片与 ThemeToggle 共用） */
 export function setThemeMode(mode: ThemeMode) {
   themeMode.value = mode
   persistThemeMode(mode)
 }
 
-/** light → dark → system 循环（头部快捷按钮用） */
 export function cycleThemeMode() {
   const i = THEME_MODES.indexOf(themeMode.value)
-  setThemeMode(THEME_MODES[(i + 1) % THEME_MODES.length])
+  setThemeMode(THEME_MODES[(i + 1) % THEME_MODES.length]!)
 }
 
 export function useTheme() {

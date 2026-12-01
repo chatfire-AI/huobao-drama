@@ -67,6 +67,23 @@ export const sqliteSchemaStatements = [
     deleted_at TEXT
   )`,
 
+  `CREATE TABLE IF NOT EXISTS character_stylings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    drama_id INTEGER NOT NULL,
+    character_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    styling TEXT,
+    final_prompt TEXT,
+    image_url TEXT,
+    local_path TEXT,
+    sort_order INTEGER DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_character_stylings_character_id ON character_stylings (character_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_character_stylings_drama_id ON character_stylings (drama_id)`,
+
   `CREATE TABLE IF NOT EXISTS scenes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     drama_id INTEGER NOT NULL,
@@ -147,6 +164,7 @@ export const sqliteSchemaStatements = [
   `CREATE TABLE IF NOT EXISTS storyboard_characters (
     storyboard_id INTEGER NOT NULL,
     character_id INTEGER NOT NULL,
+    styling_id INTEGER,
     PRIMARY KEY (storyboard_id, character_id)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_storyboard_characters_character_id ON storyboard_characters (character_id)`,
@@ -210,6 +228,7 @@ export const sqliteSchemaStatements = [
     drama_id INTEGER,
     scene_id INTEGER,
     character_id INTEGER,
+    styling_id INTEGER,
     prop_id INTEGER,
     provider TEXT,
     prompt TEXT,
@@ -218,6 +237,7 @@ export const sqliteSchemaStatements = [
     task_id TEXT,
     result_url TEXT,
     local_path TEXT,
+    cost_info TEXT,
     status TEXT DEFAULT 'processing',
     error_msg TEXT,
     created_at TEXT NOT NULL,
@@ -296,6 +316,19 @@ export const sqliteSchemaStatements = [
     value TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
+
+  // 剧本与分镜版本快照表（AI 改写/重拆覆盖前自动备份，支持一键回滚）
+  `CREATE TABLE IF NOT EXISTS episode_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    drama_id INTEGER NOT NULL,
+    episode_id INTEGER NOT NULL,
+    snapshot_type TEXT NOT NULL,
+    label TEXT,
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+
+  `CREATE INDEX IF NOT EXISTS idx_episode_snapshots_lookup ON episode_snapshots (episode_id, snapshot_type, id DESC)`,
 ]
 
 /**
@@ -380,15 +413,20 @@ export function initSqliteSchema(sqlite: Database.Database) {
   for (const statement of sqliteSchemaStatements) {
     sqlite.exec(statement)
   }
-  // 兼容已安装的桌面版；仅增加任务恢复元数据，不改写历史生成结果。
+  // 兼容已安装的桌面版；仅增加任务恢复元数据与造型卡关联字段，不改写历史生成结果。
   const taskColumns = new Set((sqlite.prepare('PRAGMA table_info(sys_task)').all() as { name: string }[]).map(c => c.name))
-  for (const [name, type] of Object.entries({ config_id: 'INTEGER', config_base_url: 'TEXT', stage: 'TEXT', error_code: 'TEXT' })) {
+  for (const [name, type] of Object.entries({ config_id: 'INTEGER', config_base_url: 'TEXT', stage: 'TEXT', error_code: 'TEXT', styling_id: 'INTEGER', cost_info: 'TEXT' })) {
     if (!taskColumns.has(name)) sqlite.exec(`ALTER TABLE sys_task ADD COLUMN ${name} ${type}`)
   }
   // 角色音色由用户上传；旧库补充可空字段，不修改已有角色和图片。
   const characterColumns = new Set((sqlite.prepare('PRAGMA table_info(characters)').all() as { name: string }[]).map(c => c.name))
   for (const name of ['voice_audio_url', 'voice_audio_name']) {
     if (!characterColumns.has(name)) sqlite.exec(`ALTER TABLE characters ADD COLUMN ${name} TEXT`)
+  }
+  // 分镜级角色造型卡选择：旧库补充可空 styling_id（NULL 代表使用角色默认主造型）
+  const sbCharColumns = new Set((sqlite.prepare('PRAGMA table_info(storyboard_characters)').all() as { name: string }[]).map(c => c.name))
+  if (!sbCharColumns.has('styling_id')) {
+    sqlite.exec('ALTER TABLE storyboard_characters ADD COLUMN styling_id INTEGER')
   }
   const insertSeed = sqlite.prepare(SEED_SQL)
   const upgradeSeed = sqlite.prepare(UPGRADE_SQL)

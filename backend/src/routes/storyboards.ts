@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { eq } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { db, getInsertId, schema } from '../db/index.js'
 import { success, created, now, badRequest } from '../utils/response.js'
 import { toSnakeCase } from '../utils/transform.js'
@@ -7,18 +7,85 @@ import { logTaskPayload, logTaskStart, logTaskSuccess } from '../utils/task-logg
 
 const app = new Hono()
 
-async function syncStoryboardCharacters(storyboardId: number, characterIds: number[]) {
+function normalizeCharacterStylingsInput(raw: unknown): Map<number, number | null> {
+  const map = new Map<number, number | null>()
+  if (!raw) return map
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue
+      const cid = Number((item as any).character_id ?? (item as any).characterId)
+      const sidRaw = (item as any).styling_id ?? (item as any).stylingId
+      const sid = sidRaw == null || sidRaw === '' ? null : Number(sidRaw)
+      if (Number.isInteger(cid) && cid > 0) {
+        map.set(cid, sid != null && Number.isInteger(sid) && sid > 0 ? sid : null)
+      }
+    }
+    return map
+  }
+  if (typeof raw === 'object') {
+    for (const [k, v] of Object.entries(raw as Record<string, any>)) {
+      const cid = Number(k)
+      const sid = v == null || v === '' ? null : Number(v)
+      if (Number.isInteger(cid) && cid > 0) {
+        map.set(cid, sid != null && Number.isInteger(sid) && sid > 0 ? sid : null)
+      }
+    }
+  }
+  return map
+}
+
+async function sanitizeStylingMap(characterIds: number[], candidateMap: Map<number, number | null>): Promise<Map<number, number | null>> {
+  const clean = new Map<number, number | null>()
+  if (!characterIds.length || !candidateMap.size) return clean
+  const validRows = await db.select({ id: schema.characterStylings.id, characterId: schema.characterStylings.characterId })
+    .from(schema.characterStylings)
+    .where(and(inArray(schema.characterStylings.characterId, characterIds), isNull(schema.characterStylings.deletedAt)))
+  const validByChar = new Map<number, Set<number>>()
+  for (const r of validRows) {
+    const s = validByChar.get(r.characterId) || new Set<number>()
+    s.add(r.id)
+    validByChar.set(r.characterId, s)
+  }
+  for (const cid of characterIds) {
+    const sid = candidateMap.get(cid) ?? null
+    clean.set(cid, sid && validByChar.get(cid)?.has(sid) ? sid : null)
+  }
+  return clean
+}
+
+async function syncStoryboardCharacters(
+  storyboardId: number,
+  characterIds: number[],
+  explicitStylings?: unknown,
+) {
+  const existingLinks = await db.select().from(schema.storyboardCharacters)
+    .where(eq(schema.storyboardCharacters.storyboardId, storyboardId))
+  const mergedStylings = new Map<number, number | null>()
+  for (const link of existingLinks) {
+    if (link.stylingId != null) mergedStylings.set(link.characterId, link.stylingId)
+  }
+  if (explicitStylings !== undefined) {
+    // 若传入的是完整对象映射，未出现在对象里的角色视为回退默认造型（null）
+    if (explicitStylings && typeof explicitStylings === 'object' && !Array.isArray(explicitStylings)) {
+      mergedStylings.clear()
+    }
+    for (const [cid, sid] of normalizeCharacterStylingsInput(explicitStylings)) {
+      mergedStylings.set(cid, sid)
+    }
+  }
+
   await db.delete(schema.storyboardCharacters)
     .where(eq(schema.storyboardCharacters.storyboardId, storyboardId))
-
 
   const uniqueIds = [...new Set((characterIds || []).filter(Boolean))]
   if (!uniqueIds.length) return
 
+  const validStylings = await sanitizeStylingMap(uniqueIds, mergedStylings)
   for (const characterId of uniqueIds) {
     await db.insert(schema.storyboardCharacters).values({
       storyboardId,
       characterId,
+      stylingId: validStylings.get(characterId) ?? null,
     })
   }
 }
@@ -27,6 +94,16 @@ async function getStoryboardCharacterIds(storyboardId: number) {
   const links = await db.select().from(schema.storyboardCharacters)
     .where(eq(schema.storyboardCharacters.storyboardId, storyboardId))
   return links.map(link => link.characterId)
+}
+
+async function getStoryboardCharacterStylings(storyboardId: number): Promise<Record<string, number>> {
+  const links = await db.select().from(schema.storyboardCharacters)
+    .where(eq(schema.storyboardCharacters.storyboardId, storyboardId))
+  const out: Record<string, number> = {}
+  for (const link of links) {
+    if (link.stylingId != null) out[String(link.characterId)] = link.stylingId
+  }
+  return out
 }
 
 async function syncStoryboardProps(storyboardId: number, propIds: number[]) {
@@ -98,7 +175,7 @@ app.post('/', async (c) => {
     createdAt: ts,
     updatedAt: ts,
   })
-  await syncStoryboardCharacters(getInsertId(res), body.character_ids || [])
+  await syncStoryboardCharacters(getInsertId(res), body.character_ids || [], body.character_stylings)
   await syncStoryboardProps(getInsertId(res), body.prop_ids || [])
   const [result] = await db.select().from(schema.storyboards)
     .where(eq(schema.storyboards.id, getInsertId(res)))
@@ -110,6 +187,7 @@ app.post('/', async (c) => {
   return created(c, {
     ...toSnakeCase(result),
     character_ids: await getStoryboardCharacterIds(result.id),
+    character_stylings: await getStoryboardCharacterStylings(result.id),
     prop_ids: await getStoryboardPropIds(result.id),
   })
 })
@@ -150,7 +228,10 @@ app.put('/:id', async (c) => {
   )
 
   await db.update(schema.storyboards).set(updates).where(eq(schema.storyboards.id, id))
-  if ('character_ids' in body) await syncStoryboardCharacters(id, body.character_ids || [])
+  if ('character_ids' in body || 'character_stylings' in body) {
+    const nextCharIds = 'character_ids' in body ? (body.character_ids || []) : await getStoryboardCharacterIds(id)
+    await syncStoryboardCharacters(id, nextCharIds, body.character_stylings)
+  }
   if ('prop_ids' in body) await syncStoryboardProps(id, body.prop_ids || [])
   logTaskSuccess('StoryboardAPI', 'update', {
     storyboardId: id,

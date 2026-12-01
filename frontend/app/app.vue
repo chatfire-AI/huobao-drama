@@ -4,6 +4,7 @@
   </NuxtLayout>
   <Toaster position="top-right" :duration="3000" :theme="resolvedTheme" />
   <MigrateOverlay />
+  <AuthLockOverlay />
 </template>
 
 <script setup lang="ts">
@@ -11,6 +12,7 @@ import { onMounted } from 'vue'
 import { Toaster, toast } from 'vue-sonner'
 import { useI18n } from 'vue-i18n'
 import MigrateOverlay from '~/components/MigrateOverlay.vue'
+import AuthLockOverlay from '~/components/AuthLockOverlay.vue'
 import { useDesktopBridge } from '~/composables/useDesktopBridge'
 import { useMigrateState } from '~/composables/useMigrateState'
 import { useTheme } from '~/composables/useTheme'
@@ -87,16 +89,17 @@ onMounted(() => {
 .huobao-tour-popover .driver-popover-navigation-btns button {
   background: var(--button-bg) !important;
   color: var(--button-text) !important;
-  border: none !important;
-  border-radius: var(--radius-pill) !important;
-  padding: 5px 14px !important;
-  font: 600 12px var(--font-body) !important;
+  border: 1px solid var(--button-border) !important;
+  border-radius: var(--button-radius) !important;
+  padding: 5px 12px !important;
+  font: 550 12px var(--font-body) !important;
   text-shadow: none !important;
   cursor: pointer;
 }
 .huobao-tour-popover .driver-popover-navigation-btns button.driver-popover-next-btn,
 .huobao-tour-popover .driver-popover-navigation-btns button.driver-popover-done-btn {
   background: var(--accent-gradient) !important;
+  border-color: var(--accent-border) !important;
   color: var(--on-accent) !important;
 }
 .driver-overlay {

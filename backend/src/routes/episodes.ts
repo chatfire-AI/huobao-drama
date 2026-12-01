@@ -6,6 +6,8 @@ import { toSnakeCaseArray, toSnakeCase } from '../utils/transform.js'
 import { getActiveConfigId } from '../services/ai.js'
 import { EXTRACT_TARGETS, getExtractionStatus, startExtraction, type ExtractTarget } from '../services/extraction.js'
 import { getVideoPromptBatchStatus, startVideoPromptBatch } from '../services/video-prompts.js'
+import { captureScriptSnapshot, captureStoryboardsSnapshot, listEpisodeSnapshots, restoreEpisodeSnapshot, type SnapshotType } from '../services/snapshots.js'
+import { getStylingsByCharacterIds, serializeCharactersWithStylings } from '../services/character-stylings.js'
 
 const app = new Hono()
 
@@ -89,7 +91,7 @@ app.delete('/:id', async (c) => {
   return success(c)
 })
 
-// GET /episodes/:id/characters — characters linked to this episode
+// GET /episodes/:id/characters — characters linked to this episode (with styling cards)
 app.get('/:id/characters', async (c) => {
   const episodeId = Number(c.req.param('id'))
   const links = await db.select().from(schema.episodeCharacters)
@@ -98,7 +100,7 @@ app.get('/:id/characters', async (c) => {
   if (!charIds.length) return success(c, [])
   const allChars = await db.select().from(schema.characters)
   const result = allChars.filter(ch => charIds.includes(ch.id) && !ch.deletedAt)
-  return success(c, toSnakeCaseArray(result))
+  return success(c, await serializeCharactersWithStylings(result))
 })
 
 // GET /episodes/:id/scenes — scenes linked to this episode
@@ -173,10 +175,16 @@ app.get('/:episode_id/storyboards', async (c) => {
 
   const links = await db.select().from(schema.storyboardCharacters)
   const charIdsByStoryboard = new Map<number, number[]>()
+  const charStylingsByStoryboard = new Map<number, Record<string, number>>()
   for (const link of links) {
     const arr = charIdsByStoryboard.get(link.storyboardId) || []
     arr.push(link.characterId)
     charIdsByStoryboard.set(link.storyboardId, arr)
+    if (link.stylingId != null) {
+      const stMap = charStylingsByStoryboard.get(link.storyboardId) || {}
+      stMap[String(link.characterId)] = link.stylingId
+      charStylingsByStoryboard.set(link.storyboardId, stMap)
+    }
   }
 
   const propLinks = await db.select().from(schema.storyboardProps)
@@ -192,6 +200,7 @@ app.get('/:episode_id/storyboards', async (c) => {
   const episodeCharIds = episodeCharLinks.map(link => link.characterId)
   const allChars = (await db.select().from(schema.characters))
     .filter(ch => episodeCharIds.includes(ch.id) && !ch.deletedAt)
+  const stylingsByChar = await getStylingsByCharacterIds(allChars.map(c => c.id))
 
   const episodePropLinks = await db.select().from(schema.episodeProps)
     .where(eq(schema.episodeProps.episodeId, episodeId))
@@ -199,17 +208,36 @@ app.get('/:episode_id/storyboards', async (c) => {
   const allProps = (await db.select().from(schema.props))
     .filter(p => episodePropIds.includes(p.id) && !p.deletedAt)
 
-  return success(c, rows.map((row) => ({
-    ...toSnakeCase(row),
-    character_ids: charIdsByStoryboard.get(row.id) || [],
-    prop_ids: propIdsByStoryboard.get(row.id) || [],
-    characters: allChars
+  return success(c, rows.map((row) => {
+    const rawStylingMap = charStylingsByStoryboard.get(row.id) || {}
+    const validStylingMap: Record<string, number> = {}
+    const boundChars = allChars
       .filter(ch => (charIdsByStoryboard.get(row.id) || []).includes(ch.id))
-      .map(ch => toSnakeCase(ch)),
-    props: allProps
-      .filter(p => (propIdsByStoryboard.get(row.id) || []).includes(p.id))
-      .map(p => toSnakeCase(p)),
-  })))
+      .map(ch => {
+        const charStylings = stylingsByChar.get(ch.id) || []
+        const requestedStylingId = rawStylingMap[String(ch.id)]
+        const activeStyling = requestedStylingId ? charStylings.find(s => s.id === requestedStylingId) : undefined
+        if (activeStyling) validStylingMap[String(ch.id)] = activeStyling.id
+        return {
+          ...toSnakeCase(ch),
+          stylings: charStylings.map(s => toSnakeCase(s)),
+          selected_styling_id: activeStyling ? activeStyling.id : null,
+          selected_styling_name: activeStyling ? activeStyling.name : null,
+          effective_image_url: activeStyling ? (activeStyling.imageUrl || '') : (ch.imageUrl || ''),
+        }
+      })
+
+    return {
+      ...toSnakeCase(row),
+      character_ids: charIdsByStoryboard.get(row.id) || [],
+      character_stylings: validStylingMap,
+      prop_ids: propIdsByStoryboard.get(row.id) || [],
+      characters: boundChars,
+      props: allProps
+        .filter(p => (propIdsByStoryboard.get(row.id) || []).includes(p.id))
+        .map(p => toSnakeCase(p)),
+    }
+  }))
 })
 
 // GET /episodes/:id/pipeline-status — 流水线进度
@@ -250,9 +278,40 @@ app.get('/:id/generation-tasks', async (c) => {
     .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
     .slice(0, 20)
 
+  const serializedTasks = toSnakeCaseArray(tasks).map((row: any) => {
+    let cost = null
+    if (row.cost_info) {
+      try { cost = JSON.parse(row.cost_info) } catch {}
+    }
+    return { ...row, cost }
+  })
+
+  let totalUsd = 0
+  let totalCny = 0
+  let imageUsd = 0
+  let videoUsd = 0
+  let billedCount = 0
+  for (const row of serializedTasks) {
+    if (row.status === 'failed' || !row.cost || typeof row.cost.cost_usd !== 'number') continue
+    totalUsd += row.cost.cost_usd
+    totalCny += row.cost.cost_cny || 0
+    if (row.type === 'image') imageUsd += row.cost.cost_usd
+    else if (row.type === 'video') videoUsd += row.cost.cost_usd
+    billedCount++
+  }
+
   return success(c, {
-    tasks: toSnakeCaseArray(tasks),
+    tasks: serializedTasks,
     merges: toSnakeCaseArray(merges),
+    firemux_cost_summary: billedCount > 0
+      ? {
+          total_usd: Math.round(totalUsd * 1_000_000) / 1_000_000,
+          total_cny: Math.round(totalCny * 10_000) / 10_000,
+          image_usd: Math.round(imageUsd * 1_000_000) / 1_000_000,
+          video_usd: Math.round(videoUsd * 1_000_000) / 1_000_000,
+          task_count: billedCount,
+        }
+      : null,
   })
 })
 
@@ -288,6 +347,39 @@ app.get('/:id/pipeline-status', async (c) => {
       merge_episode: { status: latestMerge?.status === 'completed' ? 'done' : (latestMerge ? latestMerge.status : 'pending'), merged_url: latestMerge?.mergedUrl },
     },
   })
+})
+
+// GET /episodes/:id/snapshots?type=script|storyboards — 列出剧本或分镜历史快照
+app.get('/:id/snapshots', async (c) => {
+  const episodeId = Number(c.req.param('id'))
+  const rawType = c.req.query('type')
+  const type: SnapshotType | undefined = rawType === 'script' || rawType === 'storyboards' ? rawType : undefined
+  return success(c, await listEpisodeSnapshots(episodeId, type))
+})
+
+// POST /episodes/:id/snapshots — 手动创建当前状态的快照
+app.post('/:id/snapshots', async (c) => {
+  const episodeId = Number(c.req.param('id'))
+  const body = await c.req.json().catch(() => ({}))
+  const type: SnapshotType = body?.type === 'storyboards' ? 'storyboards' : 'script'
+  const label = typeof body?.label === 'string' && body.label.trim() ? body.label.trim() : '手动保存快照'
+  const id = type === 'storyboards'
+    ? await captureStoryboardsSnapshot(episodeId, label)
+    : await captureScriptSnapshot(episodeId, label)
+  if (!id) return badRequest(c, type === 'storyboards' ? '当前暂无可备份的分镜' : '当前暂无可备份的剧本')
+  return success(c, { id, snapshot_type: type })
+})
+
+// POST /episodes/:id/snapshots/:snapshotId/restore — 一键回滚至指定历史快照
+app.post('/:id/snapshots/:snapshotId/restore', async (c) => {
+  const episodeId = Number(c.req.param('id'))
+  const snapshotId = Number(c.req.param('snapshotId'))
+  try {
+    const res = await restoreEpisodeSnapshot(episodeId, snapshotId)
+    return success(c, { restored: true, snapshot_type: res.snapshotType })
+  } catch (err: any) {
+    return badRequest(c, err?.message || '回滚快照失败')
+  }
 })
 
 export default app

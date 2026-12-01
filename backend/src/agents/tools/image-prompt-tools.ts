@@ -11,16 +11,17 @@
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
 import { db, schema } from '../../db/index.js'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { now } from '../../utils/response.js'
 import { getDramaStylePrompt } from '../../services/style-preset.js'
+import { getStylingsByCharacterIds } from '../../services/character-stylings.js'
 import { getDramaId } from '../context.js'
 
 // ─── 角色提示词 ───────────────────────────────────────
 
 const readCharacters = createTool({
   id: 'read_characters',
-  description: '读取当前剧集中的所有角色信息，用于生成角色三视图最终提示词。',
+  description: '读取当前剧集中的所有角色及角色造型卡信息，用于生成角色或特定造型卡的三视图最终提示词。',
   inputSchema: z.object({}),
   execute: async (_input, context) => {
     const dramaId = getDramaId(context?.requestContext)
@@ -28,6 +29,7 @@ const readCharacters = createTool({
     const chars = (await db.select().from(schema.characters)
       .where(eq(schema.characters.dramaId, dramaId)))
       .filter(c => !c.deletedAt)
+    const stylingsMap = await getStylingsByCharacterIds(chars.map(c => c.id))
     return {
       characters: chars.map(c => ({
         id: c.id,
@@ -37,6 +39,12 @@ const readCharacters = createTool({
         appearance: c.appearance || '',
         styling: c.styling || '',
         final_prompt: c.finalPrompt || '',
+        stylings: (stylingsMap.get(c.id) || []).map(s => ({
+          id: s.id,
+          name: s.name,
+          styling: s.styling || '',
+          final_prompt: s.finalPrompt || '',
+        })),
       })),
     }
   },
@@ -44,7 +52,7 @@ const readCharacters = createTool({
 
 const saveCharacterFinalPrompt = createTool({
   id: 'save_character_final_prompt',
-  description: '保存为角色创作的三视图最终提示词。项目视觉风格会由工具自动拼接，prompt 参数中不要包含风格词。',
+  description: '保存为角色默认主造型创作的三视图最终提示词。项目视觉风格会由工具自动拼接，prompt 参数中不要包含风格词。',
   inputSchema: z.object({
     character_id: z.number(),
     prompt: z.string().describe('角色三视图最终提示词（使用会话语言指令指定的目标语言，不含风格词）'),
@@ -65,6 +73,36 @@ const saveCharacterFinalPrompt = createTool({
     return {
       character_id: c.id,
       character_name: c.name,
+      saved: true,
+      final_prompt: finalPrompt,
+    }
+  },
+})
+
+const saveCharacterStylingFinalPrompt = createTool({
+  id: 'save_character_styling_final_prompt',
+  description: '保存为角色特定造型卡（styling_id）创作的三视图最终提示词。项目视觉风格会由工具自动拼接，prompt 参数中不要包含风格词。',
+  inputSchema: z.object({
+    styling_id: z.number(),
+    prompt: z.string().describe('该造型卡的三视图最终提示词（保持角色固定五官体态，应用该造型卡妆造，不含风格词）'),
+  }),
+  execute: async ({ styling_id, prompt }, context) => {
+    const dramaId = getDramaId(context?.requestContext)
+    if (!dramaId) return { error: 'Missing dramaId in request context' }
+    const [card] = await db.select().from(schema.characterStylings)
+      .where(and(eq(schema.characterStylings.id, styling_id), isNull(schema.characterStylings.deletedAt)))
+    if (!card || card.dramaId !== dramaId) return { error: 'Character styling card not found' }
+
+    const stylePrompt = await getDramaStylePrompt(dramaId)
+    const finalPrompt = stylePrompt ? `${stylePrompt}, ${prompt}` : prompt
+    await db.update(schema.characterStylings)
+      .set({ finalPrompt, updatedAt: now() })
+      .where(eq(schema.characterStylings.id, styling_id))
+
+    return {
+      styling_id: card.id,
+      character_id: card.characterId,
+      styling_name: card.name,
       saved: true,
       final_prompt: finalPrompt,
     }
@@ -181,6 +219,7 @@ const savePropFinalPrompt = createTool({
 export const imagePromptTools = {
   readCharacters,
   saveCharacterFinalPrompt,
+  saveCharacterStylingFinalPrompt,
   readScenes,
   saveSceneFinalPrompt,
   readProps,
