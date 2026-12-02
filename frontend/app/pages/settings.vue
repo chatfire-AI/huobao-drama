@@ -649,7 +649,7 @@
     </div>
 
     <!-- Add Skill Dialog -->
-    <div v-if="addSkillDialog" class="overlay" @click.self="addSkillDialog = false">
+    <div v-if="addSkillDialog" class="overlay" @click.self="!creatingSkill && (addSkillDialog = false)">
       <form class="dialog skill-dialog" @submit.prevent="confirmAddSkill">
         <div class="dialog-head">
           <div class="dialog-title">{{ t('settings.skills.addTitle', { agent: selectedAgentLabel }) }}</div>
@@ -657,20 +657,27 @@
         <div class="dialog-body skill-dialog-body">
           <label class="field">
             <span class="field-label">{{ t('settings.skills.dirName') }} <span class="dim">({{ t('settings.skills.dirNameHint') }})</span></span>
-            <input v-model="newSkillForm.id" class="input" :placeholder="t('settings.skills.dirNamePlaceholder')" />
+            <input v-model="newSkillForm.id" class="input mono" :placeholder="t('settings.skills.dirNamePlaceholder')" :disabled="creatingSkill" />
+            <span v-if="skillIdError" class="field-hint skill-id-error">{{ skillIdError }}</span>
+            <span v-else-if="normalizedSkillSegment" class="field-hint mono">
+              skills/{{ skillDirOf(selectedAgent) }}/{{ normalizedSkillSegment }}/SKILL.md
+            </span>
           </label>
           <label class="field">
             <span class="field-label">{{ t('settings.skills.name') }}</span>
-            <input v-model="newSkillForm.name" class="input" :placeholder="t('settings.skills.namePlaceholder')" />
+            <input v-model="newSkillForm.name" class="input" :placeholder="t('settings.skills.namePlaceholder')" :disabled="creatingSkill" />
           </label>
           <label class="field">
             <span class="field-label">{{ t('settings.skills.description') }}</span>
-            <input v-model="newSkillForm.description" class="input" :placeholder="t('settings.skills.descPlaceholder')" />
+            <input v-model="newSkillForm.description" class="input" :placeholder="t('settings.skills.descPlaceholder')" :disabled="creatingSkill" />
           </label>
         </div>
         <div class="dialog-foot">
-          <button type="button" class="btn" @click="addSkillDialog = false">{{ t('common.cancel') }}</button>
-          <button type="submit" class="btn btn-primary" :disabled="!newSkillForm.id">{{ t('settings.skills.create') }}</button>
+          <button type="button" class="btn" :disabled="creatingSkill" @click="addSkillDialog = false">{{ t('common.cancel') }}</button>
+          <button type="submit" class="btn btn-primary" :disabled="creatingSkill || !normalizedSkillSegment || !!skillIdError">
+            <Loader2 v-if="creatingSkill" :size="12" class="animate-spin" />
+            {{ t('settings.skills.create') }}
+          </button>
         </div>
       </form>
     </div>
@@ -1356,6 +1363,38 @@ async function selectAgent(type) {
   await loadAgentPrompt(type)
 }
 
+const creatingSkill = ref(false)
+const SKILL_SEG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/
+
+const normalizedSkillSegment = computed(() => {
+  const agentDir = skillDirOf(selectedAgent.value)
+  let raw = String(newSkillForm.id || '').trim().replace(/^\/+|\/+$/g, '')
+  if (raw.toLowerCase().startsWith(`${agentDir}/`)) {
+    raw = raw.slice(agentDir.length + 1)
+  }
+  return raw
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '')
+})
+
+const skillIdError = computed(() => {
+  const raw = String(newSkillForm.id || '').trim()
+  if (!raw) return ''
+  const seg = normalizedSkillSegment.value
+  if (!seg || !SKILL_SEG_RE.test(seg) || seg.includes('--')) {
+    return locale.value.startsWith('zh')
+      ? '仅支持小写英文字母、数字和连字符（例如 custom-rule，不能含中文或特殊符号）'
+      : 'Use lowercase letters, numbers, and single hyphens only (e.g. custom-rule)'
+  }
+  const fullId = `${skillDirOf(selectedAgent.value)}/${seg}`
+  if (allSkills.value.some(s => s.id === fullId)) {
+    return locale.value.startsWith('zh') ? '该目录名的 Skill 已存在' : 'A skill with this ID already exists'
+  }
+  return ''
+})
+
 function startAddSkill() {
   newSkillForm.id = ''
   newSkillForm.name = ''
@@ -1364,15 +1403,23 @@ function startAddSkill() {
 }
 
 async function confirmAddSkill() {
-  if (!newSkillForm.id) return
-  const skillId = `${skillDirOf(selectedAgent.value)}/${newSkillForm.id}`
+  if (creatingSkill.value || !normalizedSkillSegment.value || skillIdError.value) return
+  const skillId = `${skillDirOf(selectedAgent.value)}/${normalizedSkillSegment.value}`
+  creatingSkill.value = true
   try {
-    await skillsAPI.create({ id: skillId, name: newSkillForm.name, description: newSkillForm.description })
+    await skillsAPI.create({
+      id: skillId,
+      name: newSkillForm.name.trim(),
+      description: newSkillForm.description.trim(),
+    })
     addSkillDialog.value = false
     await loadAllSkills()
     toast.success(t('settings.skills.created'))
+    await toggleSkillEdit(skillId)
   } catch (e) {
     toastError(e)
+  } finally {
+    creatingSkill.value = false
   }
 }
 
@@ -2303,6 +2350,7 @@ onBeforeUnmount(stopUsagePoll)
 .config-dialog-body { display: flex; flex-direction: column; gap: 14px; }
 .skill-dialog { width: 448px; }
 .skill-dialog-body { display: flex; flex-direction: column; gap: 12px; }
+.skill-id-error { color: var(--error); }
 .dialog-sub { margin-top: 4px; font-size: 12.5px; color: var(--text-2); }
 .test-draft-btn { margin-right: auto; }
 .preset-picker { display: flex; flex-wrap: wrap; gap: 8px; }

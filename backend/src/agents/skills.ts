@@ -40,12 +40,7 @@ const AGENT_SKILL_MAP: Record<string, string[]> = {
   script_rewriter: ['script-rewriter'],
   extractor: ['extractor'],
   storyboard_breaker: ['storyboard-breaker'],
-  prompt_generator: [
-    'prompt-generator/character-prompt',
-    'prompt-generator/scene-prompt',
-    'prompt-generator/prop-prompt',
-    'prompt-generator/video-prompt',
-  ],
+  prompt_generator: ['prompt-generator'],
 }
 
 /** 每个 Agent 的 Workspace（filesystem 工作目录 + 原生技能注册）
