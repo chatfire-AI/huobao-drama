@@ -1,6 +1,6 @@
 {
   "name": "huobao-drama",
-  "version": "5.0.1",
+  "version": "5.0.2",
   "private": true,
   "description": "火宝短剧 — AI 短剧制作工具（全栈与桌面版编排入口）",
   "scripts": {

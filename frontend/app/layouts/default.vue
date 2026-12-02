@@ -117,9 +117,7 @@ watch(locale, checkAiConfigs)
   align-items: center;
   height: 60px;
   padding: 0 28px;
-  background: var(--header-bg);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  background: var(--bg-0);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
   z-index: 20;

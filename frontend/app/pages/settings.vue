@@ -227,23 +227,23 @@
                   <div class="config-row-actions">
                     <button v-if="st.type === 'text'" class="btn btn-ghost btn-sm" @click="testExistingCfg(c)">{{ t('settings.ai.test') }}</button>
                     <label class="config-switch">
-                      <input type="checkbox" class="sr-only" :checked="c.is_active" @change="toggleCfg(c)">
+                      <input type="checkbox" class="sr-only" :checked="c.is_active" :disabled="!!togglingCfgIds[c.id]" @change="toggleCfg(c)">
                       <span class="switch" :class="{ on: c.is_active }"></span>
                     </label>
                     <button class="btn btn-ghost btn-icon btn-sm" @click="startEditCfg(c)"><Pencil :size="13" /></button>
-                    <button class="btn btn-danger btn-icon btn-sm" @click="delCfg(c.id)"><Trash2 :size="13" /></button>
+                    <button class="btn btn-danger btn-icon btn-sm" :disabled="!!deletingCfgIds[c.id]" @click="delCfg(c.id)"><Trash2 :size="13" /></button>
                   </div>
                 </div>
                 <div class="config-models">
                   <button
-                    v-for="m in visibleModelsOf(c)" :key="m" type="button"
-                    :class="['cfg-model-chip mono', { 'is-default': isDefaultModel(st.type, c, m) }]"
-                    :title="isDefaultModel(st.type, c, m) ? t('settings.ai.currentDefault') : t('settings.ai.setDefault')"
-                    @click="setDefaultModel(st.type, c, m)"
+                    v-for="item in visibleModelItemsOf(c)" :key="item.name" type="button"
+                    :class="['cfg-model-chip mono', { 'is-default': isDefaultModel(st.type, c, item.name) }]"
+                    :title="isDefaultModel(st.type, c, item.name) ? t('settings.ai.currentDefault') : t('settings.ai.setDefault')"
+                    @click="setDefaultModel(st.type, c, item.name)"
                   >
-                    <Star v-if="isDefaultModel(st.type, c, m)" :size="9" class="cfg-model-star" />
-                    <span class="cfg-model-name">{{ m }}</span>
-                    <span v-if="isFiremuxConfig(c) && formatFiremuxUnitBadge(m)" class="cfg-model-price">{{ formatFiremuxUnitBadge(m) }}</span>
+                    <Star v-if="isDefaultModel(st.type, c, item.name)" :size="9" class="cfg-model-star" />
+                    <span class="cfg-model-name">{{ item.name }}</span>
+                    <span v-if="item.badge" class="cfg-model-price">{{ item.badge }}</span>
                   </button>
                   <button
                     v-if="(c.model?.length || 0) > MODEL_FOLD_LIMIT"
@@ -931,9 +931,42 @@ function visibleModelsOf(c) {
   if (expandedCfgModels[c.id] || list.length <= MODEL_FOLD_LIMIT) return list
   return list.slice(0, MODEL_FOLD_LIMIT)
 }
+function visibleModelItemsOf(c) {
+  const firemux = isFiremuxConfig(c)
+  return visibleModelsOf(c).map(name => ({
+    name,
+    badge: firemux ? formatFiremuxUnitBadge(name) : '',
+  }))
+}
 
-function byType(t) { return cfgs.value.filter(c => c.service_type === t) }
-function countActive(t) { return byType(t).filter(c => c.is_active).length }
+const cfgsByType = computed(() => {
+  const grouped = { text: [], image: [], video: [] }
+  for (const c of cfgs.value) {
+    if (grouped[c.service_type]) grouped[c.service_type].push(c)
+  }
+  return grouped
+})
+const activeCountByType = computed(() => ({
+  text: cfgsByType.value.text.filter(c => c.is_active).length,
+  image: cfgsByType.value.image.filter(c => c.is_active).length,
+  video: cfgsByType.value.video.filter(c => c.is_active).length,
+}))
+const defaultModelByType = computed(() => {
+  const out = { text: null, image: null, video: null }
+  for (const type of ['text', 'image', 'video']) {
+    let top = null
+    for (const c of cfgsByType.value[type]) {
+      if (!c.is_active) continue
+      if (!top || (c.priority || 0) > (top.priority || 0)) top = c
+    }
+    const first = Array.isArray(top?.model) ? top.model[0] : null
+    out[type] = first ? { configId: top.id, model: first } : null
+  }
+  return out
+})
+
+function byType(t) { return cfgsByType.value[t] || [] }
+function countActive(t) { return activeCountByType.value[t] || 0 }
 function fmtModel(m) { return Array.isArray(m) ? m.join(', ') : m || '—' }
 function presetsByType(type) {
   const group = providerPresets[type] || {}
@@ -959,14 +992,10 @@ async function loadCfgs() {
 // ===== 默认模型选择 =====
 // 默认解析规则与工作台/后端一致：启用配置中优先级最高者的模型列表首位
 function defaultModelOf(type) {
-  const active = cfgs.value.filter(c => c.service_type === type && c.is_active)
-  if (!active.length) return null
-  const top = [...active].sort((a, b) => (b.priority || 0) - (a.priority || 0))[0]
-  const first = Array.isArray(top.model) ? top.model[0] : null
-  return first ? { configId: top.id, model: first } : null
+  return defaultModelByType.value[type] || null
 }
 function isDefaultModel(type, c, m) {
-  const d = defaultModelOf(type)
+  const d = defaultModelByType.value[type]
   return !!d && d.configId === c.id && d.model === m
 }
 const defaultSaving = ref(false)
@@ -975,7 +1004,7 @@ async function setDefaultModel(type, c, m) {
   defaultSaving.value = true
   try {
     const models = [m, ...(Array.isArray(c.model) ? c.model : []).filter(x => x !== m)]
-    const maxPriority = Math.max(0, ...cfgs.value.filter(x => x.service_type === type).map(x => x.priority || 0))
+    const maxPriority = Math.max(0, ...byType(type).map(x => x.priority || 0))
     const payload = { model: models }
     if ((c.priority || 0) < maxPriority) payload.priority = maxPriority + 1
     if (!c.is_active) payload.is_active = true // 停用配置无法成为默认,选择即启用
@@ -988,8 +1017,44 @@ async function setDefaultModel(type, c, m) {
     defaultSaving.value = false
   }
 }
-async function toggleCfg(c) { await aiConfigAPI.update(c.id, { is_active: !c.is_active }); loadCfgs() }
-async function delCfg(id) { await aiConfigAPI.del(id); toast.success(t('index.deleted')); loadCfgs() }
+const togglingCfgIds = reactive({})
+const deletingCfgIds = reactive({})
+async function toggleCfg(c) {
+  if (togglingCfgIds[c.id]) return
+  const prev = c.is_active
+  const next = !prev
+  togglingCfgIds[c.id] = true
+  c.is_active = next
+  try {
+    await aiConfigAPI.update(c.id, { is_active: next })
+  } catch (e) {
+    c.is_active = prev
+    toastError(e)
+  } finally {
+    delete togglingCfgIds[c.id]
+  }
+}
+async function delCfg(id) {
+  if (deletingCfgIds[id]) return
+  const idx = cfgs.value.findIndex(c => c.id === id)
+  if (idx < 0) return
+  const removed = cfgs.value[idx]
+  deletingCfgIds[id] = true
+  // 乐观移除：立即更新列表，避免删除时串行等待 DELETE + 全量 GET 重建整个模型列表
+  cfgs.value = cfgs.value.filter(c => c.id !== id)
+  delete expandedCfgModels[id]
+  try {
+    await aiConfigAPI.del(id)
+    toast.success(t('index.deleted'))
+  } catch (e) {
+    const restored = [...cfgs.value]
+    restored.splice(Math.min(idx, restored.length), 0, removed)
+    cfgs.value = restored
+    toastError(e)
+  } finally {
+    delete deletingCfgIds[id]
+  }
+}
 async function applyHuobaoQuickConfig() {
   const apiKey = huobaoApiKey.value.trim()
   const donor = existingFiremuxDonor.value
@@ -1943,7 +2008,7 @@ onBeforeUnmount(stopUsagePoll)
 
 /* Service Groups */
 .sections { display: flex; flex-direction: column; gap: 18px; }
-.svc-group { overflow: hidden; border-radius: 24px; }
+.svc-group { overflow: hidden; border-radius: 24px; contain: layout style; }
 .svc-group-head {
   display: flex;
   align-items: center;
