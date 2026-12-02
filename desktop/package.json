@@ -1,7 +1,7 @@
 {
   "name": "huobao-drama-desktop",
   "productName": "HuobaoDrama",
-  "version": "5.0.3",
+  "version": "5.0.4",
   "private": true,
   "description": "火宝短剧桌面版（Electron 壳）",
   "author": "Huobao",

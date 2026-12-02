@@ -57,6 +57,24 @@ test('POST /skills safely escapes YAML special characters in description and nam
   assert.equal(found.description, desc)
 })
 
+test('POST /skills handles pure numeric, boolean-like, and date-like directory names', async () => {
+  for (const slug of ['121212', 'true', 'null', '2026-12-02']) {
+    const id = `script-rewriter/${slug}`
+    const res = await app.request('/api/v1/skills', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, name: `技能-${slug}`, description: `描述-${slug}` }),
+    })
+    assert.equal(res.status, 200, `expected 200 for YAML-typed slug "${slug}"`)
+  }
+  const list = ((await (await app.request('/api/v1/skills')).json()) as any).data as any[]
+  for (const slug of ['121212', 'true', 'null', '2026-12-02']) {
+    const found = list.find(s => s.id === `script-rewriter/${slug}`)
+    assert.ok(found, `skill ${slug} should be loaded by Mastra`)
+    assert.equal(found.name, `技能-${slug}`)
+  }
+})
+
 test('POST /skills under prompt-generator is loaded by loadAgentSkills("prompt_generator")', async () => {
   const res = await app.request('/api/v1/skills', {
     method: 'POST',

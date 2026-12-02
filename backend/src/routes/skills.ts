@@ -160,7 +160,7 @@ app.post('/', async (c) => {
     ? `\nmetadata:\n  title: ${yamlQuote(rawDisplayName)}`
     : ''
   const content = `---
-name: ${slug}
+name: ${yamlQuote(slug)}
 description: ${yamlQuote(safeDescription)}${titleMetaLine}
 ---
 
