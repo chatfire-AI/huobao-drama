@@ -211,6 +211,37 @@ Once configured, the banner disappears and you can start producing episodes.
 
 ---
 
+## 🎬 Video Tutorial
+
+5-minute end-to-end walkthrough: AI provider setup, project & episode creation, script rewriting, character/scene/prop extraction & image generation, storyboard breakdown & multi-modal video generation, FFmpeg subtitle burning, and Jianying draft export (Chinese narration & subtitles).
+
+<p align="center">
+  <a href="https://installer.firemux.site/huobao-drama/tutorial/huobao-drama-tutorial.mp4" target="_blank" rel="noopener">
+    <img src="docs/images/tutorial-video-cover.jpg" alt="Huobao Drama Full Video Tutorial" width="800">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://installer.firemux.site/huobao-drama/tutorial/huobao-drama-tutorial.mp4" target="_blank" rel="noopener">▶️ Watch Full Video Tutorial (1080P · 04:56 · Chinese Voiceover & Subtitles)</a>
+</p>
+
+<details>
+<summary>📋 Video Chapters</summary>
+
+| Time | Chapter | Overview |
+| :--- | :--- | :--- |
+| `00:00` | Intro | Overview of the 4-step AI short-drama pipeline |
+| `00:16` | 01 · Settings | Text/Image/Video AI configs, style presets, Agent skills & media relay |
+| `01:00` | 02 · Project | Create a 3D drama project and add Episode 1 |
+| `01:25` | 03 · Script | Load story text, AI script rewrite & history snapshots |
+| `02:09` | 04 · Assets | Extract characters/scenes/props, batch image generation, turnarounds & voice references |
+| `03:09` | 05 · Videos | Storyboard breakdown, `@` asset mentions, batch video confirmation, task drawer & takes comparison |
+| `04:10` | 06 · Export | Burn subtitles, live FFmpeg merge, SRT/ASS & Jianying draft `.zip` export |
+
+</details>
+
+---
+
 ## 📖 Visual Walkthrough
 
 The complete pipeline from novel to finished episode. The left progress rail always shows where you are.

@@ -211,6 +211,37 @@ cd backend && npx tsx scripts/import-mysql-to-sqlite.ts
 
 ---
 
+## 🎬 동영상 튜토리얼
+
+5분 만에 보는 전체 실전 워크플로: AI 서비스 설정, 프로젝트 및 에피소드 생성, 소설 각색, 캐릭터/장면/소품 추출 및 일괄 이미지 생성, 스토리보드 분해 및 멀티모달 영상 생성, FFmpeg 자막 합성 및 젠잉(Jianying) 프로젝트 내보내기(중국어 음성 및 자막).
+
+<p align="center">
+  <a href="https://installer.firemux.site/huobao-drama/tutorial/huobao-drama-tutorial.mp4" target="_blank" rel="noopener">
+    <img src="docs/images/tutorial-video-cover.jpg" alt="Huobao Drama 동영상 튜토리얼" width="800">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://installer.firemux.site/huobao-drama/tutorial/huobao-drama-tutorial.mp4" target="_blank" rel="noopener">▶️ 전체 동영상 튜토리얼 보기 (1080P · 04:56 · 중국어 해설 및 자막)</a>
+</p>
+
+<details>
+<summary>📋 챕터 타임라인</summary>
+
+| 시간 | 챕터 | 내용 |
+| :--- | :--- | :--- |
+| `00:00` | 오프닝 | 4단계 AI 숏드라마 제작 흐름 소개 |
+| `00:16` | 01 · 시스템 설정 | 텍스트/이미지/영상 AI 설정, 스타일 프리셋, Agent 프롬프트 및 스토리지 관리 |
+| `01:00` | 02 · 프로젝트 생성 | 3D 드라마 생성 및 1화 추가 |
+| `01:25` | 03 · 각본 작성 | 원문 입력, AI 각본 각색 및 히스토리 스냅샷 |
+| `02:09` | 04 · 에셋 제작 | 캐릭터/장면/소품 추출, 일괄 이미지 생성, 삼면도·스타일링·음성 관리 |
+| `03:09` | 05 · 스토리보드/영상 | 스토리보드 분해, `@` 에셋 멘션, 일괄 생성 확인, 작업 서랍 및 테이크 비교 |
+| `04:10` | 06 · 합성 및 내보내기 | 자막 번인, FFmpeg 실시간 병합, SRT/ASS 자막 및 젠잉 초안 `.zip` 내보내기 |
+
+</details>
+
+---
+
 ## 📖 그림 튜토리얼
 
 소설부터 완성 에피소드까지의 전체 제작 흐름입니다. 왼쪽 진행 표시줄이 항상 현재 단계를 보여줍니다.

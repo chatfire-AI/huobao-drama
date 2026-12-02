@@ -211,6 +211,37 @@ cd backend && npx tsx scripts/import-mysql-to-sqlite.ts
 
 ---
 
+## 🎬 動画チュートリアル
+
+5 分間で全工程を実演：AI サービス設定、プロジェクト・エピソード作成、脚本リライト、キャラクター/シーン/小道具の抽出と一括画像生成、絵コンテ分解と動画生成、FFmpeg 字幕焼き込み合成・CapCut/剪映ドラフト書き出し（中国語音声・字幕）。
+
+<p align="center">
+  <a href="https://installer.firemux.site/huobao-drama/tutorial/huobao-drama-tutorial.mp4" target="_blank" rel="noopener">
+    <img src="docs/images/tutorial-video-cover.jpg" alt="Huobao Drama 動画チュートリアル" width="800">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://installer.firemux.site/huobao-drama/tutorial/huobao-drama-tutorial.mp4" target="_blank" rel="noopener">▶️ フル動画チュートリアルを再生（1080P · 04:56 · 中国語解説・字幕）</a>
+</p>
+
+<details>
+<summary>📋 チャプター一覧</summary>
+
+| 時間 | チャプター | 内容 |
+| :--- | :--- | :--- |
+| `00:00` | オープニング | 4 ステップ制作フロー概要 |
+| `00:16` | 01 · システム設定 | テキスト/画像/動画 AI 設定、スタイルプリセット、Agent 調整とストレージ管理 |
+| `01:00` | 02 · プロジェクト作成 | 3D ドラマ作成と第 1 話の追加 |
+| `01:25` | 03 · 脚本作成 | 原作入力、AI 脚本リライトと履歴スナップショット |
+| `02:09` | 04 · アセット制作 | キャラクター/シーン/小道具の抽出、一括画像生成、三面図・衣装・音声設定 |
+| `03:09` | 05 · 絵コンテ・動画 | 絵コンテ分解、`@` アセット参照、一括動画生成確認、タスク管理とテイク比較 |
+| `04:10` | 06 · 合成・書き出し | 字幕焼き込み、FFmpeg 結合、SRT/ASS 字幕と剪映ドラフト `.zip` 書き出し |
+
+</details>
+
+---
+
 ## 📖 チュートリアル（画像付き）
 
 小説から完成エピソードまでの全工程。左の進捗バーが常に現在のステージを示します。

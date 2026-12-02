@@ -265,6 +265,38 @@ Once configured, the banner disappears and you can start producing episodes.
 
 ---
 
+## 🎬 视频教程 / Video Tutorial
+
+5 分钟完整实操演示：从 AI 服务配置、新建项目与剧集、小说改写剧本、角色/场景/道具提取与批量生图、分镜拆解与多模态视频生成，到 FFmpeg 字幕烧录合成与剪映草稿导出。<br>
+5-minute end-to-end walkthrough: AI provider setup, project & episode creation, script rewriting, character/scene/prop extraction & image generation, storyboard breakdown & video generation, FFmpeg subtitle burning, and Jianying draft export.
+
+<p align="center">
+  <a href="https://installer.firemux.site/huobao-drama/tutorial/huobao-drama-tutorial.mp4" target="_blank" rel="noopener">
+    <img src="docs/images/tutorial-video-cover.jpg" alt="火宝短剧完整使用教程视频 / Huobao Drama Video Tutorial" width="800">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://installer.firemux.site/huobao-drama/tutorial/huobao-drama-tutorial.mp4" target="_blank" rel="noopener">▶️ 点击观看完整视频教程（1080P · 04:56 · 中文配音与字幕） / Watch Full Video Tutorial (1080P · 04:56)</a>
+</p>
+
+<details>
+<summary>📋 视频章节时间轴 / Video Chapters</summary>
+
+| 时间 / Time | 章节 / Chapter | 说明 / Overview |
+| :--- | :--- | :--- |
+| `00:00` | 开场概览 / Intro | 四步一站式短剧制作流程概览 |
+| `00:16` | 01 · 系统配置 / Settings | 文本/图片/视频 AI 服务配置、风格预设、Agent 提示词与存储中转 |
+| `01:00` | 02 · 创建项目 / Project | 新建 3D 漫剧项目与新增分集进入工作台 |
+| `01:25` | 03 · 剧本创作 / Script | 填入原文、AI 改写标准分镜剧本与历史快照回滚 |
+| `02:09` | 04 · 资产制作 / Assets | 一键提取角色/场景/道具、批量生图、角色三视图与造型/音色管理 |
+| `03:09` | 05 · 分镜与视频 / Videos | 分镜拆解、`@角色/@场景` 提示词引用、批量生成确认、任务抽屉与多版本抽卡对比 |
+| `04:10` | 06 · 合成导出 / Export | 开启烧录台词字幕、FFmpeg 实时拼接、SRT/ASS 字幕与剪映草稿 `.zip` 导出 |
+
+</details>
+
+---
+
 ## 📖 图文教程 / Visual Walkthrough
 
 从小说到成片的完整制作流程。左侧进度栏始终标示当前所处阶段，跟着走即可。<br>
