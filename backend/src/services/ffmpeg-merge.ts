@@ -287,6 +287,12 @@ async function doMerge(
           .run()
       })
     }
+  } catch (err) {
+    // 拼接失败也要清理现场：半成品输出此前会永久残留在 static/merged
+    // （连续失败会越积越多，设置页存储占用统计同样会把它们计入 merged 桶）；
+    // concat 列表 / ASS 等临时文件由下方 finally 统一清理。
+    try { fs.rmSync(outputPath, { force: true }) } catch { /* 清理失败不掩盖原始错误 */ }
+    throw err
   } finally {
     for (const f of tempFilesToClean) {
       try { if (fs.existsSync(f)) fs.unlinkSync(f) } catch {}
