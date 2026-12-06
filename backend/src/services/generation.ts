@@ -7,6 +7,7 @@ import { and, desc, eq, gt, isNull, type SQL } from 'drizzle-orm'
 import fs from 'node:fs'
 import { getAbsolutePath } from '../utils/storage.js'
 import { downloadVideo, safeTaskError } from './video-download.js'
+import { fetchWithConnectRetry } from '../utils/http-client.js'
 import { prepareReferenceAudio, resolveReferenceAudioUrls } from './reference-audio.js'
 import { isMediaRelayReady, uploadLocalMediaToRelay } from './media-relay.js'
 import { getActiveConfig, getConfigById } from './ai.js'
@@ -370,16 +371,37 @@ async function processTask(id: number, config: AIConfig) {
       body: isMultipart ? `[multipart/form-data: ${[...(body as FormData).keys()].join(', ')}]` : body,
     })
 
+    // 建连前网络故障（UND_ERR_CONNECT_TIMEOUT/DNS/拒绝连接）安全退避重试并支持 Firemux .com <-> .cn 自动容灾；
     // 上游 429 速率限制自适应指数退避重试（解析 Retry-After，最多重试 3 次）
     let resp!: Response
     const maxSubmitAttempts = 4
+    const serializedBody = isMultipart ? (body as FormData) : JSON.stringify(body)
     for (let attempt = 0; attempt < maxSubmitAttempts; attempt++) {
-      resp = await fetch(url, {
-        method,
-        headers,
-        body: isMultipart ? (body as FormData) : JSON.stringify(body),
-        signal: AbortSignal.timeout(600_000),
-      })
+      resp = await fetchWithConnectRetry(
+        url,
+        {
+          method,
+          headers,
+          body: serializedBody,
+          signal: AbortSignal.timeout(600_000),
+        },
+        {
+          maxRetries: 2,
+          backoffMs: [800, 2_500],
+          allowFiremuxFailover: true,
+          onRetry: ({ attempt: retryAttempt, delayMs, codes, failover, nextUrl }) => {
+            logTaskWarn(label, 'connect-retry', {
+              id,
+              provider: config.provider,
+              attempt: retryAttempt,
+              delayMs,
+              codes,
+              failover,
+              nextUrl: redactUrl(nextUrl),
+            })
+          },
+        },
+      )
       if (resp.status !== 429 || attempt === maxSubmitAttempts - 1) break
       const retryHeader = Number(resp.headers.get('Retry-After'))
       const waitMs = Number.isFinite(retryHeader) && retryHeader > 0
@@ -492,11 +514,15 @@ async function pollTask(record: SysTaskRecord, config: AIConfig, taskId: string)
       const remainingMs = profile.maxDurationMs
         ? Math.max(1_000, profile.maxDurationMs - (Date.now() - startedAt))
         : 600_000
-      const resp = await fetch(url, {
-        method,
-        headers,
-        signal: AbortSignal.timeout(remainingMs),
-      })
+      const resp = await fetchWithConnectRetry(
+        url,
+        {
+          method,
+          headers,
+          signal: AbortSignal.timeout(remainingMs),
+        },
+        { maxRetries: 1, backoffMs: [500], allowFiremuxFailover: true },
+      )
       if (!resp.ok) continue
       const result = await resp.json() as any
 

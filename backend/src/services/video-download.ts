@@ -8,9 +8,33 @@ export class VideoDownloadError extends Error {
   constructor(public code: string, message: string, public retryable = false) { super(message) }
 }
 
-/** 不把 API key、签名链接带到诊断文本、日志或剪贴板。 */
+function formatErrorWithCause(error: unknown): string {
+  if (!(error instanceof Error)) {
+    return String(error || 'Unknown failure')
+  }
+  const base = error.message || error.name || 'Unknown failure'
+  const parts: string[] = []
+  const visited = new Set<unknown>([error])
+  let cur: unknown = (error as { cause?: unknown }).cause
+  for (let depth = 0; depth < 2 && cur && typeof cur === 'object' && !visited.has(cur); depth++) {
+    visited.add(cur)
+    const obj = cur as { code?: unknown; name?: unknown; message?: unknown; cause?: unknown }
+    const code = typeof obj.code === 'string' && obj.code.trim() ? obj.code.trim() : ''
+    const msg = typeof obj.message === 'string' && obj.message.trim() ? obj.message.trim() : ''
+    const detail = code && msg && !msg.includes(code)
+      ? `${code}: ${msg}`
+      : (code || msg)
+    if (detail && detail !== base && !parts.includes(detail)) {
+      parts.push(detail)
+    }
+    cur = obj.cause
+  }
+  return parts.length > 0 ? `${base} [${parts.join(' -> ')}]` : base
+}
+
+/** 不把 API key、签名链接带到诊断文本、日志或剪贴板；同时保留 Node fetch/undici 底层 cause 便于定位建连故障。 */
 export function safeTaskError(error: unknown): string {
-  return String(error instanceof Error ? error.message : error || 'Unknown failure')
+  return formatErrorWithCause(error)
     .replace(/https?:\/\/[^\s"'<>]+/gi, '[URL omitted]')
     .replace(/(Bearer\s+)\S+/gi, '$1[redacted]')
     .replace(/((?:api[_-]?key|signature|token|secret)\s*["']?\s*[:=]\s*["']?)[^\s,"'}&]+/gi, '$1[redacted]')

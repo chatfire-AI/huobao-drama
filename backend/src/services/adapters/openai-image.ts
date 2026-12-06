@@ -19,7 +19,7 @@ export class OpenAIImageAdapter implements ImageProviderAdapter {
   provider = 'openai'
 
   buildGenerateRequest(config: AIConfig, record: ImageGenerationRecord): ProviderRequest {
-    const model = record.model || config.model || 'gpt-image-2'
+    const model = record.model || config.model || 'gpt-image-2.5-flare'
     const isGptImage = model.startsWith('gpt-image-')
     // 兼容 gpt-image-2、gpt-image-2.5-flare/sunburst、gpt-image-2.6-flare/sunburst 等 2.x 系列
     const isGptImage2 = /^gpt-image-2(?:\.|$|-)/.test(model)

@@ -150,7 +150,7 @@ test('adapter registry fails closed for unsupported providers', () => {
 test('OpenAI image adapter defaults to GPT Image instead of legacy DALL-E', () => {
   const adapter = read('src/services/adapters/openai-image.ts')
 
-  assert.match(adapter, /record\.model\s*\|\|\s*config\.model\s*\|\|\s*'gpt-image-2'/)
+  assert.match(adapter, /record\.model\s*\|\|\s*config\.model\s*\|\|\s*'gpt-image-2\.5-flare'/)
   assert.doesNotMatch(adapter, /record\.model\s*\|\|\s*'dall-e-3'/)
 })
 

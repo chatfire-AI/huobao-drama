@@ -6,6 +6,7 @@ import path from 'path'
 import sharp from 'sharp'
 import { v4 as uuid } from 'uuid'
 import { STORAGE_ROOT } from './paths.js'
+import { fetchWithConnectRetry } from './http-client.js'
 
 /**
  * 下载远程文件到本地存储
@@ -138,7 +139,11 @@ export async function fetchImageAsCompressedDataUrl(
     quality?: number
   } = {},
 ): Promise<string> {
-  const resp = await fetch(url, { signal: AbortSignal.timeout(30_000) })
+  const resp = await fetchWithConnectRetry(
+    url,
+    { signal: AbortSignal.timeout(30_000) },
+    { maxRetries: 1, backoffMs: [600], allowFiremuxFailover: false },
+  )
   if (!resp.ok) throw new Error(`下载参考图失败: HTTP ${resp.status}`)
   return compressImageAsDataUrl(Buffer.from(await resp.arrayBuffer()), options)
 }

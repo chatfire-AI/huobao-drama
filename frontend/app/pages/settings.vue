@@ -120,12 +120,12 @@
                 <button
                   type="button"
                   :class="['lang-option', { on: huobaoRegion === 'cn' }]"
-                  @click="huobaoRegion = 'cn'"
+                  @click="selectHuobaoRegion('cn')"
                 >{{ t('settings.ai.regionCn') }}</button>
                 <button
                   type="button"
                   :class="['lang-option', { on: huobaoRegion === 'com' }]"
-                  @click="huobaoRegion = 'com'"
+                  @click="selectHuobaoRegion('com')"
                 >{{ t('settings.ai.regionCom') }}</button>
               </div>
               <button class="btn btn-primary" :disabled="huobaoSaving" @click="applyHuobaoQuickConfig">
@@ -148,13 +148,13 @@
             <div v-if="showQuickCatalog" class="hqm-grid">
               <div v-for="st in serviceTypes" :key="st.type" class="hqm-col">
                 <div class="hqm-col-title">{{ st.label }}</div>
-                <div v-for="q in huobaoQuickConfigs.filter(x => x.service_type === st.type)" :key="q.name" class="hqm-group">
+                <div v-for="(q, qi) in huobaoQuickConfigs.filter(x => x.service_type === st.type)" :key="q.name" class="hqm-group">
                   <div class="hqm-provider">
                     <img v-if="providerIconUrl(q.provider)" :src="providerIconUrl(q.provider)" class="hqm-provider-icon" alt="" />
                     <span>{{ q.provider }}</span>
                   </div>
                   <div class="hqm-chip-list">
-                    <span v-for="(m, i) in q.model" :key="m" :class="['hqm-chip mono', { 'is-default': i === 0 }]">
+                    <span v-for="(m, i) in q.model" :key="m" :class="['hqm-chip mono', { 'is-default': qi === 0 && i === 0 }]">
                       <span class="hqm-chip-name">{{ m }}</span>
                       <span v-if="formatFiremuxUnitBadge(m)" class="hqm-chip-price">{{ formatFiremuxUnitBadge(m) }}</span>
                     </span>
@@ -810,8 +810,13 @@ const cfgTesting = ref(false)
 const cfgTestResult = ref(null)
 const huobaoApiKey = ref('')
 const huobaoSaving = ref(false)
-// 火宝节点选择：默认跟随界面语言（中文→国内 .cn，其他→国外 .com），一键配置与取 Key 链接共用
+// 火宝节点选择：默认跟随界面语言（中文→国内 .cn，其他→国外 .com），加载已有配置时自动对齐当前节点；用户手动切换后生效
 const huobaoRegion = ref(locale.value?.startsWith('zh') ? 'cn' : 'com')
+const huobaoRegionTouched = ref(false)
+function selectHuobaoRegion(region) {
+  huobaoRegion.value = region
+  huobaoRegionTouched.value = true
+}
 const huobaoSiteUrl = computed(() => `https://api.firemux.${huobaoRegion.value}`)
 const cfgForm = reactive({ name: '', provider: '', api_key: '', base_url: '', models: [], service_type: 'text', priority: 0, temperature: '' })
 // 模型标签编辑器：首位即默认模型；输入框支持回车添加、逗号/换行批量粘贴
@@ -850,15 +855,15 @@ const serviceMeta = computed(() => ({
 }))
 const providerPresets = {
   text: {
+    openai: {
+      label: 'OpenAI 官方',
+      baseUrl: 'https://api.openai.com',
+      models: ['deepseek-flash', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-terra', 'deepseek-v4-pro', 'deepseek-v4-flash'],
+    },
     gemini: {
       label: 'Gemini 官方',
       baseUrl: 'https://generativelanguage.googleapis.com',
       models: ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.1-pro-preview', 'gemini-3-flash-preview'],
-    },
-    openai: {
-      label: 'OpenAI 官方',
-      baseUrl: 'https://api.openai.com',
-      models: ['gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-terra', 'deepseek-v4-pro', 'deepseek-v4-flash'],
     },
     anthropic: {
       label: 'Claude 官方',
@@ -870,7 +875,7 @@ const providerPresets = {
     openai: {
       label: 'OpenAI 官方',
       baseUrl: 'https://api.openai.com',
-      models: ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2.5-sunburst', 'gpt-image-2.5-flare', 'gpt-image-2'],
+      models: ['gpt-image-2.5-flare', 'gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2.5-sunburst', 'gpt-image-2'],
     },
     gemini: {
       label: 'Gemini 官方',
@@ -884,15 +889,15 @@ const providerPresets = {
     },
   },
   video: {
+    minimax: {
+      label: 'MiniMax H3 官方',
+      baseUrl: 'https://api.minimaxi.com',
+      models: ['MiniMax-H3', 'MiniMax-H3-Max'],
+    },
     volcengine: {
       label: 'Seedance 2.5 / 2.0 官方',
       baseUrl: 'https://ark.cn-beijing.volces.com',
       models: ['doubao-seedance-2-5-flash-261115', 'doubao-seedance-2-5-260628', 'doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-0-260128'],
-    },
-    minimax: {
-      label: 'MiniMax H3 官方',
-      baseUrl: 'https://api.minimaxi.com',
-      models: ['MiniMax-H3-Max', 'MiniMax-H3'],
     },
     aliyun: {
       label: '阿里云百炼 Wan 3.0',
@@ -904,14 +909,14 @@ const providerPresets = {
 const huobaoQuickConfigs = computed(() => {
   const base = huobaoSiteUrl.value
   return [
-    { service_type: 'text', provider: 'gemini', name: '火宝文本服务 · Gemini', base_url: base, model: ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.1-pro-preview', 'gemini-3-flash-preview'], priority: 103 },
-    { service_type: 'text', provider: 'openai', name: '火宝文本服务 · OpenAI', base_url: base, model: ['gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-terra', 'deepseek-v4-pro', 'deepseek-v4-flash', 'kimi-k3.1-pro'], priority: 102 },
+    { service_type: 'text', provider: 'openai', name: '火宝文本服务 · OpenAI', base_url: base, model: ['deepseek-flash', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-terra', 'deepseek-v4-pro', 'deepseek-v4-flash', 'kimi-k3.1-pro'], priority: 103 },
+    { service_type: 'text', provider: 'gemini', name: '火宝文本服务 · Gemini', base_url: base, model: ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.1-pro-preview', 'gemini-3-flash-preview'], priority: 102 },
     { service_type: 'text', provider: 'anthropic', name: '火宝文本服务 · Claude', base_url: base, model: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-opus-5', 'claude-sonnet-5', 'claude-fable-5-1'], priority: 101 },
-    { service_type: 'image', provider: 'openai', name: '火宝图片服务 · OpenAI', base_url: base, model: ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2.5-sunburst', 'gpt-image-2.5-flare', 'gpt-image-2'], priority: 100 },
+    { service_type: 'image', provider: 'openai', name: '火宝图片服务 · OpenAI', base_url: base, model: ['gpt-image-2.5-flare', 'gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2.5-sunburst', 'gpt-image-2'], priority: 100 },
     { service_type: 'image', provider: 'gemini', name: '火宝图片服务 · Gemini', base_url: base, model: ['gemini-nano-banana-2.1', 'gemini-3-pro-image', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image'], priority: 99 },
     { service_type: 'image', provider: 'volcengine', name: '火宝图片服务 · Seedream', base_url: `${base}/volcengine`, model: ['doubao-seedream-5-5-261028', 'doubao-seedream-5-0-pro-260628', 'doubao-seedream-5-0-flash-260915', 'doubao-seedream-5-0-260128'], priority: 98 },
-    { service_type: 'video', provider: 'volcengine', name: '火宝视频服务 · Seedance', base_url: `${base}/volcengine`, model: ['doubao-seedance-2-5-flash-261115', 'doubao-seedance-2-5-260628', 'doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-0-260128'], priority: 99 },
-    { service_type: 'video', provider: 'minimax', name: '火宝视频服务 · MiniMax', base_url: `${base}/minimax`, model: ['MiniMax-H3-Max', 'MiniMax-H3'], priority: 98 },
+    { service_type: 'video', provider: 'minimax', name: '火宝视频服务 · MiniMax', base_url: `${base}/minimax`, model: ['MiniMax-H3', 'MiniMax-H3-Max'], priority: 99 },
+    { service_type: 'video', provider: 'volcengine', name: '火宝视频服务 · Seedance', base_url: `${base}/volcengine`, model: ['doubao-seedance-2-5-flash-261115', 'doubao-seedance-2-5-260628', 'doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-0-260128'], priority: 98 },
     { service_type: 'video', provider: 'aliyun', name: '火宝视频服务 · Wan 3.0', base_url: `${base}/qwen`, model: ['wan3.0-video', 'wan3.0-video-prime'], priority: 97 },
   ]
 })
@@ -992,6 +997,10 @@ function applyProviderPreset(type, provider) {
 async function loadCfgs() {
   try {
     cfgs.value = await aiConfigAPI.list()
+    if (!huobaoRegionTouched.value && existingFiremuxDonor.value?.base_url) {
+      const matched = existingFiremuxDonor.value.base_url.match(/^https?:\/\/api\.firemux\.(cn|com)/i)
+      if (matched) huobaoRegion.value = matched[1].toLowerCase()
+    }
     void ensureFiremuxPricing(existingFiremuxDonor.value?.base_url || huobaoSiteUrl.value)
   } catch (e) { toastError(e) }
 }
@@ -1068,12 +1077,11 @@ async function applyHuobaoQuickConfig() {
   if (!apiKey && !donor) { toast.warning(t('settings.ai.apiKeyRequired')); return }
   huobaoSaving.value = true
   try {
-    // 若用户未输入新 Key，沿用已有 Firemux 配置的节点（避免 .cn/.com 误切换）
-    const activeBase = !apiKey && donor?.base_url
-      ? (donor.base_url.match(/^https?:\/\/api\.firemux\.(cn|com)/i)?.[0] || huobaoSiteUrl.value)
-      : huobaoSiteUrl.value
+    // 始终以当前选中的国内(.cn)/国际(.com)节点为准（未手动切换时 loadCfgs 已自动对齐现有节点），
+    // 允许用户不重填 Key 也能把旧的 .com / .site / chatfire.site 配置一键切回国内 .cn 节点
+    const activeBase = huobaoSiteUrl.value
     for (const preset of huobaoQuickConfigs.value) {
-      const targetBase = preset.base_url.replace(/^https?:\/\/api\.firemux\.(cn|com)/i, activeBase)
+      const targetBase = preset.base_url.replace(/^https?:\/\/api\.(?:firemux\.(?:cn|com|site)|chatfire\.site)/i, activeBase)
       const existing = cfgs.value.find(c =>
         c.name === preset.name
         || (c.service_type === preset.service_type && c.provider === preset.provider && isFiremuxConfig(c))

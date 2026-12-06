@@ -1,4 +1,5 @@
 import 'dotenv/config'
+import { configureGlobalHttpDispatcher } from './utils/http-client.js'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
@@ -35,6 +36,9 @@ const candidateTwoUp = path.resolve(__dirname, '../..')
 const projectRoot = path.basename(candidateTwoUp) === 'backend'
   ? path.resolve(__dirname, '../../..')
   : candidateTwoUp
+
+const httpCfg = configureGlobalHttpDispatcher()
+console.log(`🌐 HTTP dispatcher ready (connectTimeout=${httpCfg.connectTimeoutMs}ms, headersTimeout=${httpCfg.headersTimeoutMs}ms, proxy=${httpCfg.proxyEnabled ? 'env' : 'direct'})`)
 
 const app = new Hono()
 
