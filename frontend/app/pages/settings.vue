@@ -846,7 +846,7 @@ const serviceTypes = computed(() => [
   { type: 'image', label: t('common.serviceType.image') },
   { type: 'video', label: t('common.serviceType.video') },
 ])
-const providers = ['gemini', 'openai', 'anthropic', 'volcengine', 'minimax', 'aliyun']
+const providers = ['gemini', 'openai', 'anthropic', 'volcengine', 'minimax', 'aliyun', 'scenepond']
 const providerSelectOptions = computed(() => providers.map(p => ({ label: p, value: p })))
 const serviceMeta = computed(() => ({
   text: { label: t('common.serviceType.text'), desc: t('settings.ai.meta.text') },
@@ -870,6 +870,11 @@ const providerPresets = {
       baseUrl: 'https://api.anthropic.com',
       models: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-opus-5', 'claude-sonnet-5', 'claude-fable-5-1'],
     },
+    scenepond: {
+      label: 'Scenepond (多模型统一网关)',
+      baseUrl: 'https://open.scenepond.ai',
+      models: ['deepseek-flash', 'deepseek-v4-pro', 'gpt-6.1-sol', 'gpt-6-sol'],
+    },
   },
   image: {
     openai: {
@@ -887,6 +892,11 @@ const providerPresets = {
       baseUrl: 'https://ark.cn-beijing.volces.com',
       models: ['doubao-seedream-5-5-261028', 'doubao-seedream-5-0-pro-260628', 'doubao-seedream-5-0-flash-260915', 'doubao-seedream-5-0-260128'],
     },
+    scenepond: {
+      label: 'Scenepond (Seedream 5.5 / Nano Banana 3)',
+      baseUrl: 'https://open.scenepond.ai',
+      models: ['bytedance/seedream/v5.5/text-to-image', 'google/nano-banana-3/text-to-image', 'openai/gpt-image-2.6/flare/text-to-image'],
+    },
   },
   video: {
     minimax: {
@@ -903,6 +913,11 @@ const providerPresets = {
       label: '阿里云百炼 Wan 3.0',
       baseUrl: 'https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com',
       models: ['wan3.0-video', 'wan3.0-video-prime'],
+    },
+    scenepond: {
+      label: 'Scenepond (Seedance 2.5 / HappyWan 45s)',
+      baseUrl: 'https://open.scenepond.ai',
+      models: ['scenepond-js/seedance-2.5/text-to-video', 'alibaba/happywan-jh/text-to-video', 'bytedance/seedance-2.5/text-to-video', 'scenepond-js/seedance-2.5-flash/text-to-video'],
     },
   },
 }

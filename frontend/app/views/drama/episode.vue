@@ -2349,6 +2349,7 @@ const RESOLUTION_TIERS = {
   minimax: ['720p', '1080p'],
   'minimax-max': ['480p', '720p'],
   aliyun: ['480p', '720p', '1080p'],
+  scenepond: ['480p', '720p', '1080p'],
 }
 const RESOLUTION_DISPLAY = {
   volcengine: { '480p': '480p', '720p': '720p', '1080p': '720p' },
@@ -2356,6 +2357,7 @@ const RESOLUTION_DISPLAY = {
   minimax: { '480p': '768P', '720p': '768P', '1080p': '2K' },
   'minimax-max': { '480p': '480P', '720p': '768P', '1080p': '768P' },
   aliyun: { '480p': '480P', '720p': '720P', '1080p': '1080P' },
+  scenepond: { '480p': '480p', '720p': '720p', '1080p': '1080p' },
 }
 const resolutionProvider = computed(() => {
   const provider = selectedVideoConfig.value?.provider || 'volcengine'

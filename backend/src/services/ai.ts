@@ -45,9 +45,9 @@ export function parseConfigMaxConcurrency(settingsRaw: string | null | undefined
 }
 
 export const officialProviders: Record<ServiceType, readonly string[]> = {
-  text: ['openai', 'gemini', 'anthropic', 'volcengine'],
-  image: ['openai', 'gemini', 'volcengine'],
-  video: ['volcengine', 'minimax', 'aliyun'],
+  text: ['openai', 'gemini', 'anthropic', 'volcengine', 'scenepond'],
+  image: ['openai', 'gemini', 'volcengine', 'scenepond'],
+  video: ['volcengine', 'minimax', 'aliyun', 'scenepond'],
 }
 
 export function isOfficialProvider(serviceType?: string | null, provider?: string | null): boolean {
@@ -58,7 +58,7 @@ export function isOfficialProvider(serviceType?: string | null, provider?: strin
 export function getTextProviderBaseUrl(config: AIConfig) {
   const provider = config.provider.toLowerCase()
 
-  if (provider === 'openai' || provider === 'anthropic') {
+  if (provider === 'openai' || provider === 'anthropic' || provider === 'scenepond') {
     return joinProviderUrl(config.baseUrl, '/v1', '')
   }
 
