@@ -52,8 +52,17 @@
           />
         </template>
 
-        <!-- Step 3 (Videos): Video Model + Resolution -->
+        <!-- Step 3 (Videos): Text Model (for breakdown & video prompt) + Video Model + Resolution -->
         <template v-else-if="activeStage === 'videos'">
+          <ModelSelect
+            v-if="textModelOptions.length"
+            :model-value="chatModel"
+            :label="t('common.serviceType.text')"
+            :options="textModelOptions"
+            :default-label="t('episode.model.defaultWith', { model: textModelOptions[0].model })"
+            :show-config="textModelMultiCfg"
+            @update:model-value="$emit('update:chatModel', $event)"
+          />
           <ModelSelect
             v-if="videoModelOptions.length"
             :model-value="videoModel"

@@ -28,6 +28,8 @@ import auth from './routes/auth.js'
 import { apiAuthMiddleware, staticAuthMiddleware } from './middleware/auth.js'
 import { requestLogger, errorHandler } from './middleware/logger.js'
 import { resumeInterruptedTasks } from './services/generation.js'
+import { warmupFiremuxCatalog } from './services/firemux-pricing.js'
+import { db, schema } from './db/index.js'
 import { DATA_ROOT } from './utils/paths.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -101,4 +103,13 @@ console.log(`🚀 Huobao Drama TS server on http://localhost:${port}`)
 
 await resumeInterruptedTasks()
 
-serve({ fetch: app.fetch, port })
+const server = serve({ fetch: app.fetch, port })
+// Node.js http.Server 默认 requestTimeout = 300s，会强断超长 SSE 流（如长剧本多批分镜拆分）
+if ('requestTimeout' in server) {
+  ;(server as { requestTimeout: number }).requestTimeout = 0
+}
+// 后台预热已启用 Firemux 渠道的价格缓存（不阻塞启动）
+void db.select({ baseUrl: schema.aiServiceConfigs.baseUrl, isActive: schema.aiServiceConfigs.isActive })
+  .from(schema.aiServiceConfigs)
+  .then(rows => warmupFiremuxCatalog(rows.filter(r => r.isActive).map(r => r.baseUrl)))
+  .catch(() => {})

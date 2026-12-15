@@ -332,7 +332,11 @@ export async function getFiremuxCatalog(baseUrl?: string | null, forceRefresh = 
     return cached
   }
   const existing = inflightFetches.get(origin)
-  if (existing) return existing
+  if (existing) {
+    // 缓存过期但已有旧快照时直接返回旧值，后台异步刷新，避免前端阻塞等待外网
+    if (!forceRefresh && cached) return cached
+    return existing
+  }
 
   const task = (async (): Promise<CatalogCacheEntry> => {
     // 先以内置快照打底，再叠加线上目录（.cn 站点不展示海外模型，因此 .cn 同时合入 .com 作为补充）
@@ -367,11 +371,20 @@ export async function getFiremuxCatalog(baseUrl?: string | null, forceRefresh = 
   })()
 
   inflightFetches.set(origin, task)
-  try {
-    return await task
-  } finally {
-    inflightFetches.delete(origin)
+  void task.finally(() => {
+    if (inflightFetches.get(origin) === task) inflightFetches.delete(origin)
+  })
+  // stale-while-revalidate：已有旧缓存直接返回，不阻塞当次请求
+  if (!forceRefresh && cached) {
+    return cached
   }
+  return await task
+}
+
+/** 后台预热 Firemux 价格目录（服务启动时按已启用的 Firemux 渠道静默拉取，消除首次打开工作台 ~1s 阻塞） */
+export async function warmupFiremuxCatalog(baseUrls: Array<string | null | undefined>): Promise<void> {
+  const origins = [...new Set(baseUrls.map(u => extractFiremuxOrigin(u)).filter((o): o is string => Boolean(o)))]
+  await Promise.allSettled(origins.map(origin => getFiremuxCatalog(origin)))
 }
 
 export async function findFiremuxModelPricing(baseUrl: string | null | undefined, model: string | null | undefined): Promise<FiremuxModelPricing | null> {

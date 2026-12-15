@@ -110,7 +110,9 @@
   "composables": {
     "agent": {
       "busy": "処理を実行中です",
-      "done": "完了"
+      "done": "完了",
+      "streamInterrupted": "ストリーム接続が途中で切断されました。再試行してください",
+      "partialSavedError": "保存済みの結果を読み込みましたが、後続ステップでエラーが発生しました：{reason}"
     }
   },
   "index": {

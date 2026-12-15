@@ -110,7 +110,9 @@
   "composables": {
     "agent": {
       "busy": "操作执行中",
-      "done": "完成"
+      "done": "完成",
+      "streamInterrupted": "流式连接意外中断，请检查网络后重试",
+      "partialSavedError": "已保存的结果已自动加载显示，后续步骤失败：{reason}"
     }
   },
   "index": {

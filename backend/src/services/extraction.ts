@@ -52,6 +52,7 @@ export function startExtraction(episodeId: number, dramaId: number, target: Extr
     const result = await agent.generate([{ role: 'user', content: EXTRACT_MESSAGES[target] }], {
       maxSteps: 20,
       requestContext,
+      modelSettings: { maxRetries: 0 },
       // 逐步打印 Agent 进展：调用了哪些工具、输出了什么
       onStepFinish: (step: any) => {
         const tools = (step?.toolCalls || [])
@@ -63,7 +64,7 @@ export function startExtraction(episodeId: number, dramaId: number, target: Extr
           text: (step?.text || '').slice(0, 200) || undefined,
         })
       },
-    })
+    } as any)
     const usage = (result as any)?.totalUsage ?? (result as any)?.usage
     if (usage) {
       try {

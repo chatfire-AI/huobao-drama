@@ -10,16 +10,18 @@ import { createAnthropic } from '@ai-sdk/anthropic'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
 import { getTextConfig, getTextProviderBaseUrl, getConfigById } from '../services/ai.js'
-import { logTaskProgress } from '../utils/task-logger.js'
+import { fetchWithConnectRetry } from '../utils/http-client.js'
+import { logTaskProgress, logTaskWarn, redactUrl } from '../utils/task-logger.js'
 import { scriptTools } from './tools/script-tools.js'
 import { extractTools } from './tools/extract-tools.js'
 import { storyboardTools } from './tools/storyboard-tools.js'
 import { imagePromptTools } from './tools/image-prompt-tools.js'
-import { loadAgentSkills, skillWorkspaces } from './skills.js'
+import { loadAgentSkills } from './skills.js'
 import { loadAgentPromptFile, loadBasePromptFile } from './prompts.js'
 import { buildLanguageDirective } from './language.js'
 import { getContentLanguageFromRC } from './context.js'
 import { getVoiceReferenceInstructions } from './voice-reference-instructions.js'
+import { buildTextModelFetch } from './text-fetch-patches.js'
 
 // Default prompts (used when workspace/prompts/<type>.md 文件缺失时兜底)
 export const DEFAULT_PROMPTS: Record<string, { name: string; instructions: string }> = {
@@ -84,12 +86,13 @@ export const DEFAULT_PROMPTS: Record<string, { name: string; instructions: strin
 1. 调用 read_storyboard_context 读取剧本、角色列表、场景列表、道具列表
 2. 先识别剧本的叙事节拍（如【开场】【触发】【高潮】【收尾】等标记或叙事转折点），节拍边界强制切段；再将每个节拍拆为 1 到多个分镜段落，总体保持剧情完整连续
 3. 为每个段落一并补全生产字段：description（画面描述）与 video_prompt（视频提示词）同步产出，规则分别见下
-4. 分批调用 save_storyboards 保存全部分镜段落：第一批调用必须带 replace_existing: true（先清空该集旧分镜再写入，保证整集重新生成时不留旧镜头），后续每批省略 replace_existing（追加保存）。每批最多 8 个段落，shot_number 必须按顺序递增；全部段落保存完成前不要结束（不要只保存部分段落就停止）
+4. 小批次分批调用 save_storyboards 保存全部分镜段落：第一批调用必须带 replace_existing: true（先清空该集旧分镜再写入，保证整集重新生成时不留旧镜头），后续每批省略 replace_existing（追加保存）。每批严格控制在最多 4 个段落（避免单次工具调用 JSON 过大触发模型/网关超时），shot_number 必须按顺序递增；全部段落保存完成前不要结束，全部保存完毕后立即用一句话结束，不要重复保存已写入的镜头
 
 硬约束（必须遵守）：
 - 不要输出任何规划、分析、推理或解释性文本，不要复述剧本，不要写「我正在…」「首先我需要…」这类话——思考留在模型内部，输出只允许工具调用
 - 每个输出步骤必须是工具调用（或完成后的简短结束语），禁止先输出大段文字再调用工具
 - 若因内容过多需要分多批，直接在连续的工具调用中完成全部批次，中间不要插入文字
+- 为控制单次响应耗时，除下方要求的字段外，image_prompt / bgm_prompt / sound_effect / result 等非核心可选字段直接省略不传
 
 每个段落需要填写以下字段：
 - character_ids：当前段落涉及的角色 ID 列表，可以为空，也可以包含多个角色；必须从 characters 中选择
@@ -159,141 +162,25 @@ export const validAgentTypes = Object.keys(DEFAULT_PROMPTS)
 // Agent 每一步都会重新解析模型，相同端点只打一次日志避免刷屏
 let lastLoggedTextEndpointKey = ''
 
-/**
- * 关闭思考(thinking)模式
- *
- * 背景：new-api 类中转站对 thinking 模型强制要求多轮请求回传 reasoning_content,
- * 而 Agent 多轮工具调用无法回传,会被中转站 400 拒绝
- * ("The `reasoning_content` in the thinking mode must be passed back to the API")。
- * 这里在请求体注入各厂商风格的关思考参数,让模型不产出 reasoning_content。
- *
- * - 默认开启;AI_DISABLE_THINKING=false 可关闭注入
- * - 官方 OpenAI / Gemini 端点跳过(官方 API 会拒绝未知参数)
- * - AI_THINKING_OFF_PATCH 可传 JSON 覆盖注入的 OpenAI 风格参数(适配不同中转站)
- */
-const thinkingOffEnabled = (process.env.AI_DISABLE_THINKING ?? 'true').toLowerCase() !== 'false'
-
-function isOfficialTextHost(baseURL: string) {
-  return /api\.openai\.com|generativelanguage\.googleapis\.com|api\.anthropic\.com/.test(baseURL)
-}
-
-function openaiThinkingOffPatch(): Record<string, any> {
-  const fallback = {
-    thinking: { type: 'disabled' },   // new-api 通用 / DeepSeek
-    enable_thinking: false,           // Qwen / 阿里系
-    reasoning_effort: 'none',         // OpenAI 风格枚举(Gemini 渠道映射为 budget 0)
-  }
-  const raw = process.env.AI_THINKING_OFF_PATCH
-  if (!raw) return fallback
-  try {
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? parsed : fallback
-  } catch {
-    return fallback
-  }
-}
-
-function createThinkingOffFetch(providerName: string, baseURL: string): typeof fetch | undefined {
-  if (!thinkingOffEnabled || isOfficialTextHost(baseURL)) return undefined
-  // Anthropic /v1/messages 默认关闭扩展思考，且不接受 OpenAI 风格字段
-  if (providerName === 'anthropic') return undefined
-  const openaiPatch = openaiThinkingOffPatch()
-
-  return async (input: any, init?: any) => {
-    try {
-      if (init?.body && typeof init.body === 'string') {
-        const body = JSON.parse(init.body)
-        if (providerName === 'gemini' && Array.isArray(body?.contents)) {
-          // Gemini 原生格式。Gemini 3/4+ 系列思考参数改名 thinkingLevel(low/high)，
-          // 旧参数 thinkingBudget 会被 400 拒绝("requires thinkingLevel, not thinkingBudget")；
-          // 2.x 及更早仍用 thinkingBudget: 0。模型名从 URL(/models/<model>:)或 body 嗅探
-          const url = String(typeof input === 'string' ? input : input?.url || '')
-          const isGemini3Plus = /gemini-(?:[3-9]|\d{2})/i.test(url) || /gemini-(?:[3-9]|\d{2})/i.test(String(body?.model || ''))
-          body.generationConfig = {
-            ...(body.generationConfig || {}),
-            thinkingConfig: isGemini3Plus
-              ? { thinkingLevel: 'low' }
-              : { thinkingBudget: 0, includeThoughts: false },
-          }
-          init = { ...init, body: JSON.stringify(body) }
-        } else if (Array.isArray(body?.messages)) {
-          // OpenAI 兼容格式
-          Object.assign(body, openaiPatch)
-          init = { ...init, body: JSON.stringify(body) }
-        }
-      }
-    } catch { /* 解析失败则原样透传 */ }
+// 文本请求仅在发包前建连失败时自动重试及 Firemux .com <-> .cn 节点容灾，绝不重放已发出的长请求
+const textConnectRetryFetch: typeof fetch = (input, init) => {
+  if (typeof input !== 'string' && !(input instanceof URL)) {
     return fetch(input, init)
   }
-}
-
-/**
- * 在请求体中写入配置的温度
- *
- * 背景：部分模型服务端强制固定温度（如 kimi-k2 系只允许 0.6，
- * 报 "invalid temperature: only 0.6 is allowed for this model"），
- * 需要在文本服务配置里显式指定并随每个请求下发。
- * inner 传 thinking-off fetch 时可链式叠加两个补丁。
- */
-function createTemperatureFetch(providerName: string, temperature: number, inner?: typeof fetch): typeof fetch {
-  const base = inner || fetch
-  return async (input: any, init?: any) => {
-    try {
-      if (init?.body && typeof init.body === 'string') {
-        const body = JSON.parse(init.body)
-        if (providerName === 'gemini' && Array.isArray(body?.contents)) {
-          // Gemini 原生格式
-          body.generationConfig = { ...(body.generationConfig || {}), temperature }
-          init = { ...init, body: JSON.stringify(body) }
-        } else if (Array.isArray(body?.messages)) {
-          // OpenAI 兼容格式
-          body.temperature = temperature
-          init = { ...init, body: JSON.stringify(body) }
-        }
-      }
-    } catch { /* 解析失败则原样透传 */ }
-    return base(input, init)
-  }
-}
-
-/**
- * 在请求体中注入输出上限
- *
- * 背景：Agent 输出可能包含大段规划文本 + 工具调用（尤其分批保存时），
- * 而服务商默认 max_tokens 很小（如 DeepSeek 默认 4096/8192），
- * 模型写作到一半被截断、工具调用从未生成，表现为「Agent 正常结束但什么都没保存」。
- * 这里显式抬高输出上限，给足模型完整生成工具调用的空间。
- * AI_MAX_TOKENS 可覆盖默认值（如某些中转站限制更严）。
- *
- * 官方 OpenAI 端点不注入：reasoning 模型（o 系/gpt-5 系）拒绝 max_tokens
- * （要求 max_completion_tokens），且官方默认输出上限足够大，
- * 截断问题主要出现在中转站/DeepSeek 类端点。
- */
-const defaultMaxTokens = Number(process.env.AI_MAX_TOKENS || 16384)
-
-function isOfficialOpenAIHost(baseURL: string) {
-  return /api\.openai\.com/.test(baseURL)
-}
-
-function createMaxTokensFetch(providerName: string, inner?: typeof fetch): typeof fetch {
-  const base = inner || fetch
-  return async (input: any, init?: any) => {
-    try {
-      if (init?.body && typeof init.body === 'string') {
-        const body = JSON.parse(init.body)
-        if (providerName === 'gemini' && Array.isArray(body?.contents)) {
-          // Gemini 原生格式
-          body.generationConfig = { ...(body.generationConfig || {}), maxOutputTokens: defaultMaxTokens }
-          init = { ...init, body: JSON.stringify(body) }
-        } else if (Array.isArray(body?.messages)) {
-          // OpenAI 兼容格式
-          body.max_tokens = defaultMaxTokens
-          init = { ...init, body: JSON.stringify(body) }
-        }
-      }
-    } catch { /* 解析失败则原样透传 */ }
-    return base(input, init)
-  }
+  return fetchWithConnectRetry(String(input), init || {}, {
+    maxRetries: 2,
+    backoffMs: [800, 2_500],
+    allowFiremuxFailover: true,
+    onRetry: ({ attempt, delayMs, codes, failover, nextUrl }) => {
+      logTaskWarn('TextLLM', 'connect-retry', {
+        attempt,
+        delayMs,
+        codes,
+        failover,
+        nextUrl: redactUrl(nextUrl),
+      })
+    },
+  })
 }
 
 async function getModel(fileModel: string | undefined, modelOverride?: string, textConfigId?: number) {
@@ -314,14 +201,14 @@ async function getModel(fileModel: string | undefined, modelOverride?: string, t
     })
   }
 
-  // 叠加请求补丁：thinking-off（非官方端点）+ 配置温度 + 输出上限（非官方 OpenAI/Anthropic）
-  const thinkingOffFetch = createThinkingOffFetch(providerName, resolvedBaseURL)
-  const tempFetch = temperature !== null
-    ? createTemperatureFetch(providerName, temperature, thinkingOffFetch)
-    : thinkingOffFetch
-  const fetchImpl = (isOfficialOpenAIHost(resolvedBaseURL) || providerName === 'anthropic')
-    ? tempFetch
-    : createMaxTokensFetch(providerName, tempFetch)
+  // 叠加请求补丁：thinking-off（非官方端点且非 OpenAI 模型）+ 配置温度 + 输出上限 + 建连前容灾重试
+  const fetchImpl = buildTextModelFetch({
+    providerName,
+    baseURL: resolvedBaseURL,
+    modelName,
+    temperature,
+    baseFetch: textConnectRetryFetch,
+  })
 
   if (providerName === 'gemini') {
     const googleProvider = createGoogleGenerativeAI({
@@ -349,15 +236,29 @@ async function getModel(fileModel: string | undefined, modelOverride?: string, t
   return provider.chat(modelName)
 }
 
+/**
+ * Mastra v1.17 以 tools 对象的键名作为下发给 LLM 的工具函数名与 fullStream.toolName，
+ * 而工具定义 id 与全部 Prompt/Skill/路由均使用 snake_case（如 save_storyboards）。
+ * 按 tool.id 重建注册键名，同时保留工具模块的 camelCase 导出以兼容既有单测。
+ */
+function indexToolsById(tools: Record<string, any>): Record<string, any> {
+  const indexed: Record<string, any> = {}
+  for (const [key, tool] of Object.entries(tools)) {
+    const toolId = typeof tool?.id === 'string' && tool.id.trim() ? tool.id.trim() : key
+    indexed[toolId] = tool
+  }
+  return indexed
+}
+
 const AGENT_TOOLS: Record<string, Record<string, any>> = {
-  script_rewriter: scriptTools,
-  extractor: extractTools,
-  storyboard_breaker: storyboardTools,
-  prompt_generator: {
+  script_rewriter: indexToolsById(scriptTools),
+  extractor: indexToolsById(extractTools),
+  storyboard_breaker: indexToolsById(storyboardTools),
+  prompt_generator: indexToolsById({
     ...imagePromptTools,
     readStoryboardContext: storyboardTools.readStoryboardContext,
     updateStoryboard: storyboardTools.updateStoryboard,
-  },
+  }),
 }
 
 /** instructions 按请求解析：prompt 文件（或默认）+ 技能全文拼接 + 目标语言指令块
@@ -398,8 +299,8 @@ export const agentRegistry: Record<string, Agent> = Object.fromEntries(
       instructions: buildInstructions(type),
       model: buildModel(type),
       tools: AGENT_TOOLS[type],
-      workspace: skillWorkspaces[type],
-      skillsFormat: 'markdown',
+      // 技能全文已由 buildInstructions 注入；不再把 workspace 挂到 Agent 实例，
+      // 避免 Mastra 向模型注入 12 个无用的本地文件/技能工具 schema（拖慢推理且易引发误调）
     }),
   ]),
 )

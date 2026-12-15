@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { db, getInsertId, schema } from '../db/index.js'
 import { success, notFound, badRequest, now } from '../utils/response.js'
 import { toSnakeCaseArray, toSnakeCase } from '../utils/transform.js'
@@ -96,10 +96,10 @@ app.get('/:id/characters', async (c) => {
   const episodeId = Number(c.req.param('id'))
   const links = await db.select().from(schema.episodeCharacters)
     .where(eq(schema.episodeCharacters.episodeId, episodeId))
-  const charIds = links.map(l => l.characterId)
+  const charIds = [...new Set(links.map(l => l.characterId))]
   if (!charIds.length) return success(c, [])
-  const allChars = await db.select().from(schema.characters)
-  const result = allChars.filter(ch => charIds.includes(ch.id) && !ch.deletedAt)
+  const result = await db.select().from(schema.characters)
+    .where(and(inArray(schema.characters.id, charIds), isNull(schema.characters.deletedAt)))
   return success(c, await serializeCharactersWithStylings(result))
 })
 
@@ -108,10 +108,10 @@ app.get('/:id/scenes', async (c) => {
   const episodeId = Number(c.req.param('id'))
   const links = await db.select().from(schema.episodeScenes)
     .where(eq(schema.episodeScenes.episodeId, episodeId))
-  const sceneIds = links.map(l => l.sceneId)
+  const sceneIds = [...new Set(links.map(l => l.sceneId))]
   if (!sceneIds.length) return success(c, [])
-  const allScenes = await db.select().from(schema.scenes)
-  const result = allScenes.filter(sc => sceneIds.includes(sc.id) && !sc.deletedAt)
+  const result = await db.select().from(schema.scenes)
+    .where(and(inArray(schema.scenes.id, sceneIds), isNull(schema.scenes.deletedAt)))
   return success(c, toSnakeCaseArray(result))
 })
 
@@ -120,10 +120,10 @@ app.get('/:id/props', async (c) => {
   const episodeId = Number(c.req.param('id'))
   const links = await db.select().from(schema.episodeProps)
     .where(eq(schema.episodeProps.episodeId, episodeId))
-  const propIds = links.map(l => l.propId)
+  const propIds = [...new Set(links.map(l => l.propId))]
   if (!propIds.length) return success(c, [])
-  const allProps = await db.select().from(schema.props)
-  const result = allProps.filter(p => propIds.includes(p.id) && !p.deletedAt)
+  const result = await db.select().from(schema.props)
+    .where(and(inArray(schema.props.id, propIds), isNull(schema.props.deletedAt)))
   return success(c, toSnakeCaseArray(result))
 })
 
@@ -170,10 +170,23 @@ app.get('/:id/video-prompts-status', async (c) => {
 app.get('/:episode_id/storyboards', async (c) => {
   const episodeId = Number(c.req.param('episode_id'))
   const rows = await db.select().from(schema.storyboards)
-    .where(eq(schema.storyboards.episodeId, episodeId))
+    .where(and(eq(schema.storyboards.episodeId, episodeId), isNull(schema.storyboards.deletedAt)))
     .orderBy(schema.storyboards.storyboardNumber)
 
-  const links = await db.select().from(schema.storyboardCharacters)
+  if (!rows.length) return success(c, [])
+
+  const sbIds = rows.map(r => r.id)
+  const [links, propLinks, episodeCharLinks, episodePropLinks] = await Promise.all([
+    db.select().from(schema.storyboardCharacters)
+      .where(inArray(schema.storyboardCharacters.storyboardId, sbIds)),
+    db.select().from(schema.storyboardProps)
+      .where(inArray(schema.storyboardProps.storyboardId, sbIds)),
+    db.select().from(schema.episodeCharacters)
+      .where(eq(schema.episodeCharacters.episodeId, episodeId)),
+    db.select().from(schema.episodeProps)
+      .where(eq(schema.episodeProps.episodeId, episodeId)),
+  ])
+
   const charIdsByStoryboard = new Map<number, number[]>()
   const charStylingsByStoryboard = new Map<number, Record<string, number>>()
   for (const link of links) {
@@ -187,7 +200,6 @@ app.get('/:episode_id/storyboards', async (c) => {
     }
   }
 
-  const propLinks = await db.select().from(schema.storyboardProps)
   const propIdsByStoryboard = new Map<number, number[]>()
   for (const link of propLinks) {
     const arr = propIdsByStoryboard.get(link.storyboardId) || []
@@ -195,18 +207,18 @@ app.get('/:episode_id/storyboards', async (c) => {
     propIdsByStoryboard.set(link.storyboardId, arr)
   }
 
-  const episodeCharLinks = await db.select().from(schema.episodeCharacters)
-    .where(eq(schema.episodeCharacters.episodeId, episodeId))
-  const episodeCharIds = episodeCharLinks.map(link => link.characterId)
-  const allChars = (await db.select().from(schema.characters))
-    .filter(ch => episodeCharIds.includes(ch.id) && !ch.deletedAt)
+  const episodeCharIds = [...new Set(episodeCharLinks.map(link => link.characterId))]
+  const allChars = episodeCharIds.length
+    ? await db.select().from(schema.characters)
+      .where(and(inArray(schema.characters.id, episodeCharIds), isNull(schema.characters.deletedAt)))
+    : []
   const stylingsByChar = await getStylingsByCharacterIds(allChars.map(c => c.id))
 
-  const episodePropLinks = await db.select().from(schema.episodeProps)
-    .where(eq(schema.episodeProps.episodeId, episodeId))
-  const episodePropIds = episodePropLinks.map(link => link.propId)
-  const allProps = (await db.select().from(schema.props))
-    .filter(p => episodePropIds.includes(p.id) && !p.deletedAt)
+  const episodePropIds = [...new Set(episodePropLinks.map(link => link.propId))]
+  const allProps = episodePropIds.length
+    ? await db.select().from(schema.props)
+      .where(and(inArray(schema.props.id, episodePropIds), isNull(schema.props.deletedAt)))
+    : []
 
   return success(c, rows.map((row) => {
     const rawStylingMap = charStylingsByStoryboard.get(row.id) || {}

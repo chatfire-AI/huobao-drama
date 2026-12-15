@@ -29,7 +29,7 @@ async function runPromptAgent(episodeId: number, dramaId: number, message: strin
     modelOverride: opts?.model || undefined,
     textConfigId: opts?.configId || undefined,
   })
-  await agent.generate([{ role: 'user', content: message }], { maxSteps: 12, requestContext })
+  await agent.generate([{ role: 'user', content: message }], { maxSteps: 12, requestContext, modelSettings: { maxRetries: 0 } } as any)
 }
 
 /** 确保角色拥有三视图最终提示词，返回最终提示词（失败返回 ''）；force 时忽略已有提示词强制重新生成 */

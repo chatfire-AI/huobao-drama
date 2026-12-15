@@ -4527,6 +4527,15 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 .dim { color: var(--text-3); }
 
 /* ===== Responsive ===== */
+@media (max-width: 1440px) {
+  .studio-model-picks .model-pill-val {
+    max-width: 180px;
+  }
+  .studio-title {
+    max-width: 200px;
+  }
+}
+
 @media (max-width: 1180px) {
   .studio-topbar {
     flex-wrap: wrap;
@@ -4537,6 +4546,9 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
   .studio-topbar-side {
     flex-wrap: wrap;
     margin-left: auto;
+  }
+  .studio-model-picks {
+    flex-wrap: wrap;
   }
   .studio-left-rail {
     width: 196px;

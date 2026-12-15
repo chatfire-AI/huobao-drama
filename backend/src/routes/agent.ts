@@ -9,6 +9,7 @@ import { loadBasePromptFile } from '../agents/prompts.js'
 import { mastra } from '../mastra/index.js'
 import { getConfigById, getTextConfig } from '../services/ai.js'
 import { calculateFiremuxTextCost, isFiremuxBaseUrl, type FiremuxCostResult } from '../services/firemux-pricing.js'
+import { safeTaskError } from '../services/video-download.js'
 import { success, badRequest } from '../utils/response.js'
 import { logTaskError, logTaskPayload, logTaskProgress, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
 
@@ -63,9 +64,51 @@ function normalizeToolResult(entry: any) {
   return typeof result === 'string' ? result : JSON.stringify(result)
 }
 
+/** 统一工具名格式（兼容 camelCase 与 snake_case，如 saveStoryboards -> save_storyboards） */
+export function normalizeToolKey(toolName: string | null | undefined): string {
+  if (!toolName) return ''
+  return String(toolName)
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+}
+
+/** 判断该工具是否为会写入/更新业务数据的落库工具（供流式进度实时刷新） */
+export function isMutationTool(toolName: string | null | undefined): boolean {
+  const key = normalizeToolKey(toolName)
+  return /^save_|^update_/.test(key)
+}
+
+function isToolResultFailure(entry: any): boolean {
+  if (entry?.payload?.isError === true || entry?.isError === true) return true
+  const raw = entry?.payload?.result ?? entry?.result ?? entry?.payload?.output ?? entry?.output ?? entry?.data ?? null
+  if (raw && typeof raw === 'object' && typeof (raw as any).error === 'string' && (raw as any).error.trim()) {
+    return true
+  }
+  return false
+}
+
+export function extractStreamErrorMessage(err: unknown): string {
+  if (!err) return 'Agent 执行失败'
+  if (err instanceof Error) return safeTaskError(err)
+  if (typeof err === 'string') return safeTaskError(err)
+  if (typeof err === 'object') {
+    const obj = err as Record<string, any>
+    if (obj.error && obj.error !== err) return extractStreamErrorMessage(obj.error)
+    const status = obj.statusCode ?? obj.status
+    const msg = obj.message || obj.responseBody || obj.reason || ''
+    if (status && msg) return safeTaskError(`API error ${status}: ${String(msg)}`)
+    if (msg) return safeTaskError(String(msg))
+    try {
+      return safeTaskError(JSON.stringify(obj))
+    } catch {}
+  }
+  return safeTaskError(String(err))
+}
+
 /** 将工具名映射为可读的阶段标识，供前端实时进度条展示 */
 export function describeAgentToolStep(toolName: string | null): string {
-  switch (toolName) {
+  switch (normalizeToolKey(toolName)) {
     case 'read_episode_script':
     case 'rewrite_to_screenplay':
       return 'reading_script'
@@ -148,6 +191,9 @@ app.post('/:type/stream', async (c) => {
     let stepOutputTokens = 0
     let stepCachedTokens = 0
     let finalUsage: any = null
+    let streamError: unknown = null
+    let hasMutated = false
+    let savedBatches = 0
 
     try {
       await stream.writeSSE({
@@ -155,12 +201,16 @@ app.post('/:type/stream', async (c) => {
         data: JSON.stringify({ agentType, step: 'initializing' }),
       })
 
+      const maxSteps = agentType === 'storyboard_breaker' ? 30 : 20
       const agentStream = await agent.stream(
         [{ role: 'user', content: message }],
         {
-          maxSteps: 20,
+          maxSteps,
           requestContext,
           abortSignal: abortController.signal,
+          // 关闭 Mastra 内置 p-retry（默认 retries=2）：长耗时模型超时后再盲目重试 2 次会把单次失败拖成 3~5 分钟
+          // 并在上游制造重复超时记录；建连前网络抖动已由底层 textConnectRetryFetch 独立处理并支持 Firemux 节点容灾
+          modelSettings: { maxRetries: 0 },
         } as any,
       )
 
@@ -187,14 +237,24 @@ app.post('/:type/stream', async (c) => {
           const toolName = normalizeToolName(chunk)
           const resultStr = normalizeToolResult(chunk)
           collectedResults.push({ toolName, result: resultStr })
+          const mutatedNow = isMutationTool(toolName) && !isToolResultFailure(chunk)
+          if (mutatedNow) {
+            hasMutated = true
+            savedBatches++
+          }
           await stream.writeSSE({
             event: 'tool-result',
             data: JSON.stringify({
               toolName,
               step: describeAgentToolStep(toolName),
-              refreshHint: Boolean(toolName && /^save_|^update_/.test(toolName)),
+              refreshHint: mutatedNow,
             }),
           })
+        } else if (chunkType === 'tool-error') {
+          streamError = chunk?.payload?.error ?? chunk?.error ?? new Error('Agent 工具执行失败')
+        } else if (chunkType === 'error') {
+          // Mastra v1.17 fullStream 遇到模型超时/上游报错时不会 throw，而是产出 error chunk 后正常结束循环
+          streamError = chunk?.payload?.error ?? chunk?.error ?? chunk?.payload ?? new Error('Agent 流式执行异常')
         } else if (chunkType === 'step-finish') {
           const u = extractTokenCounts(chunk?.payload?.output?.usage ?? chunk?.payload?.usage ?? chunk?.usage)
           stepInputTokens += u.inputTokens
@@ -202,7 +262,33 @@ app.post('/:type/stream', async (c) => {
           stepCachedTokens += u.cachedInputTokens
         } else if (chunkType === 'finish') {
           finalUsage = chunk?.payload?.output?.usage ?? chunk?.payload?.totalUsage ?? chunk?.payload?.usage ?? chunk?.usage ?? finalUsage
+          if (!streamError && chunk?.payload?.stepResult?.reason === 'error') {
+            streamError = new Error('模型调用超时或中断')
+          }
         }
+      }
+
+      if (abortController.signal.aborted) return
+
+      if (streamError) {
+        const elapsed = ((performance.now() - startTime) / 1000).toFixed(1)
+        const errMessage = extractStreamErrorMessage(streamError)
+        logTaskError('AgentStream', agentType, {
+          elapsedSeconds: elapsed,
+          error: errMessage,
+          partialSaved: hasMutated,
+          savedBatches,
+          tools: collectedCalls.map(tc => tc.toolName),
+        })
+        await stream.writeSSE({
+          event: 'error',
+          data: JSON.stringify({
+            message: errMessage,
+            partialSaved: hasMutated,
+            savedBatches,
+          }),
+        })
+        return
       }
 
       if (!finalUsage) {
@@ -231,16 +317,28 @@ app.post('/:type/stream', async (c) => {
           toolCalls: collectedCalls,
           toolResults: collectedResults,
           elapsedSeconds: elapsed,
+          partialSaved: hasMutated,
+          savedBatches,
           ...(cost ? { cost } : {}),
         }),
       })
     } catch (err: any) {
       if (abortController.signal.aborted) return
       const elapsed = ((performance.now() - startTime) / 1000).toFixed(1)
-      logTaskError('AgentStream', agentType, { elapsedSeconds: elapsed, error: err?.message })
+      const errMessage = extractStreamErrorMessage(err)
+      logTaskError('AgentStream', agentType, {
+        elapsedSeconds: elapsed,
+        error: errMessage,
+        partialSaved: hasMutated,
+        savedBatches,
+      })
       await stream.writeSSE({
         event: 'error',
-        data: JSON.stringify({ message: err?.message || 'Agent 执行失败' }),
+        data: JSON.stringify({
+          message: errMessage,
+          partialSaved: hasMutated,
+          savedBatches,
+        }),
       })
     } finally {
       clearInterval(heartbeat)
@@ -286,9 +384,10 @@ app.post('/:type/chat', async (c) => {
   const startTime = performance.now()
 
   try {
+    const maxSteps = agentType === 'storyboard_breaker' ? 30 : 20
     const result = await agent.generate(
       [{ role: 'user', content: message }],
-      { maxSteps: 20, requestContext },
+      { maxSteps, requestContext, modelSettings: { maxRetries: 0 } } as any,
     )
 
     const elapsed = ((performance.now() - startTime) / 1000).toFixed(1)

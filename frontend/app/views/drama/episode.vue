@@ -2604,9 +2604,36 @@ async function loadGenTasks() {
   } catch { /* 静默失败,不打断其他刷新 */ }
 }
 
+let isUnmounted = false
+const activeTimers = new Set()
+let mergePollTimer = null
+
+function scheduleTimer(fn, ms) {
+  if (isUnmounted) return null
+  const id = setTimeout(() => {
+    activeTimers.delete(id)
+    if (!isUnmounted) fn()
+  }, ms)
+  activeTimers.add(id)
+  return id
+}
+
 function stopGenTasksPolling() {
   if (genTasksTimer) { clearInterval(genTasksTimer); genTasksTimer = null }
 }
+
+function stopMergePolling() {
+  if (mergePollTimer) { clearInterval(mergePollTimer); mergePollTimer = null }
+}
+
+onUnmounted(() => {
+  isUnmounted = true
+  stopGenTasksPolling()
+  stopMergePolling()
+  abortAgent()
+  for (const id of activeTimers) clearTimeout(id)
+  activeTimers.clear()
+})
 
 const genTaskActiveCount = computed(() =>
   genTasks.value.filter(t => t.status === 'processing').length +
@@ -2982,20 +3009,33 @@ function sceneShotCount(sceneId) {
 watch(rawContent, v => { localRaw.value = v }, { immediate: true })
 watch(scriptContent, v => { localScript.value = v }, { immediate: true })
 
+// 并发刷新序号守卫：多批分镜流式写入连续触发 refresh() 时，丢弃晚返回的旧快照，防止覆盖最新分镜
+let refreshSeq = 0
+
 async function refresh() {
+  const seq = ++refreshSeq
   try {
-    drama.value = await dramaAPI.get(dramaId)
+    const freshDrama = await dramaAPI.get(dramaId)
+    if (seq !== refreshSeq) return
+    drama.value = freshDrama
     const ep = drama.value.episodes?.find(e => (e.episode_number || e.episodeNumber) === episodeNumber)
     if (ep) {
       episode.value = ep
-      try { chars.value = await episodeAPI.characters(ep.id) } catch { chars.value = [] }
+      const [nextChars, nextScenes, nextProps, nextSbs] = await Promise.all([
+        episodeAPI.characters(ep.id).catch(() => []),
+        episodeAPI.scenes(ep.id).catch(() => []),
+        episodeAPI.props(ep.id).catch(() => []),
+        episodeAPI.storyboards(ep.id),
+      ])
+      if (seq !== refreshSeq) return
+      chars.value = nextChars
       if (assetDetail.value.open && assetDetail.value.type === 'character' && assetDetail.value.item?.id) {
         const freshChar = chars.value.find(c => c.id === assetDetail.value.item.id)
         if (freshChar) Object.assign(assetDetail.value.item, freshChar)
       }
-      try { scenes.value = await episodeAPI.scenes(ep.id) } catch { scenes.value = [] }
-      try { propItems.value = await episodeAPI.props(ep.id) } catch { propItems.value = [] }
-      sbs.value = await episodeAPI.storyboards(ep.id)
+      scenes.value = nextScenes
+      propItems.value = nextProps
+      sbs.value = nextSbs
       selectedVideoSbIds.value = selectedVideoSbIds.value.filter(id => sbs.value.some(sb => sb.id === id))
       if (sbs.value.length) {
         const currentSelectedId = selectedSb.value?.id
@@ -3016,7 +3056,9 @@ async function refresh() {
   } catch (e) {
     toastError(e)
   }
+  if (seq !== refreshSeq) return
   try { mergeData.value = await mergeAPI.status(epId.value) } catch {}
+  if (seq !== refreshSeq) return
   await Promise.all([loadGenTasks(), loadExportMerges()])
 }
 
@@ -3064,8 +3106,10 @@ function doExtractAll() { EXTRACT_TARGETS.value.forEach(x => doExtract(x.key)) }
 function pollExtractStatus(target, attempts = 150) {
   const label = EXTRACT_TARGETS.value.find(x => x.key === target)?.label || target
   const tick = async (left) => {
+    if (isUnmounted) return
     try {
       const st = await episodeAPI.extractStatus(epId.value)
+      if (isUnmounted) return
       const task = st?.[target]
       if (task && task.status !== 'running') {
         extractingTargets.value = extractingTargets.value.filter(x => x !== target)
@@ -3078,10 +3122,11 @@ function pollExtractStatus(target, attempts = 150) {
         return
       }
     } catch {}
-    if (left > 0) setTimeout(() => tick(left - 1), 2500)
+    if (isUnmounted) return
+    if (left > 0) scheduleTimer(() => tick(left - 1), 2500)
     else extractingTargets.value = extractingTargets.value.filter(x => x !== target)
   }
-  setTimeout(() => tick(attempts), 2500)
+  scheduleTimer(() => tick(attempts), 2500)
 }
 
 /** 页面加载后恢复仍在运行的提取任务状态（刷新页面不丢进度展示） */
@@ -3141,8 +3186,10 @@ async function batchVideoPrompts() {
 
 function pollVideoPromptBatch(attempts = 240) {
   const tick = async (left) => {
+    if (isUnmounted) return
     try {
       const st = await episodeAPI.videoPromptsStatus(epId.value)
+      if (isUnmounted) return
       if (st && st.status !== 'running') {
         videoPromptBatch.value = { running: false, total: 0, completed: 0 }
         await refresh()
@@ -3159,10 +3206,11 @@ function pollVideoPromptBatch(attempts = 240) {
         if ((st.completed || 0) !== prev) await refresh() // 每完成一条刷新，提示词逐步出现
       }
     } catch {}
-    if (left > 0) setTimeout(() => tick(left - 1), 2500)
+    if (isUnmounted) return
+    if (left > 0) scheduleTimer(() => tick(left - 1), 2500)
     else videoPromptBatch.value = { running: false, total: 0, completed: 0 }
   }
-  setTimeout(() => tick(attempts), 2500)
+  scheduleTimer(() => tick(attempts), 2500)
 }
 function doBreakdown() {
   const charList = chars.value.length
@@ -3190,7 +3238,7 @@ function doBreakdown() {
 - 每个镜头必须根据剧本内容，从上述当前集已有角色中选出出场的角色绑定 character_ids（ID 必须来自上述列表；有角色出场就必须绑定，不要遗漏）
 - 每个镜头尽量匹配上述已有场景填写 scene_id（ID 必须来自上述列表），不要凭空创造新场景
 - 每个镜头出现关键道具（被使用、交接、特写或在画面中明显可见）时，从上述当前集已有道具中绑定 prop_ids（ID 必须来自上述列表）；没有道具出现可传空数组
-- 只有纯环境空镜头才可以不绑定角色`, dramaId, epId.value, onBreakdownDone, chatModelOverride(), chatConfigId(), () => { void refresh() })
+- 只有纯环境空镜头才可以不绑定角色`, dramaId, epId.value, onBreakdownDone, chatModelOverride(), chatConfigId(), () => refresh())
 }
 
 /** 拆分完成后刷新并自动补齐缺失的视频提示词（兜住 Agent 漏写/截断） */
@@ -3215,7 +3263,7 @@ async function genVideoPrompt(sb) {
 
 该分镜信息:时长 ${sb.duration || 10}s;场景:${getSceneName(sb) || '未绑定'};角色:${charNames};道具:${propNames}。
 
-请先调用 read_storyboard_context 获取该分镜的画面描述(含【镜头N】子镜头与台词/旁白)、氛围及时长,据此生成 video_prompt(按 3 秒分段换行、用 @角色名/@场景名/@道具名 引用参考素材；段落内允许多镜头切镜,但不跨场景,切镜点对齐 description 的【镜头N】结构),然后调用 update_storyboard 保存到分镜 ID:${sb.id}。只更新 video_prompt 字段,不要改动其他字段,不要重新拆分整集。`,
+请先调用 read_storyboard_context({ storyboard_id: ${sb.id} }) 仅读取该分镜的画面描述(含【镜头N】子镜头与台词/旁白)、氛围及时长,据此生成 video_prompt(按 3 秒分段换行、用 @角色名/@场景名/@道具名 引用参考素材；段落内允许多镜头切镜,但不跨场景,切镜点对齐 description 的【镜头N】结构),然后调用 update_storyboard 保存到分镜 ID:${sb.id}。只更新 video_prompt 字段,不要改动其他字段,不要重新拆分整集。`,
       drama_id: dramaId,
       episode_id: epId.value,
       model: chatModelOverride() || undefined,
@@ -3238,11 +3286,13 @@ function watchAsyncResult(check, attempts = 24, delay = 2500, onTimeout) {
   void (async () => {
     for (let i = 0; i < attempts; i++) {
       await sleep(delay)
+      if (isUnmounted) return
       // refresh() 偶发网络错误不应让轮询整体崩溃退出（#136：6 个调用点
       // 都没兜底，refresh 一次失败即提前停止 pending 永不清理）
       try { await refresh() } catch { /* 静默，不影响下一轮 */ }
-      if (check()) return
+      if (isUnmounted || check()) return
     }
+    if (isUnmounted) return
     // 轮询耗尽仍未完成：清掉本次挂的 pending 状态，避免「一直显示生成中」
     // 但图片没出来（#136）。onTimeout 由调用方传，负责 toast/记录失败等。
     try { onTimeout?.() } catch { /* 清理回调本身不应再抛 */ }
@@ -3451,8 +3501,17 @@ function getVideoUrl(s) { return s?.video_url || s?.videoUrl || s?.composed_vide
 function hasVid(s) { return !!getVideoUrl(s) }
 
 // ===== 分镜视频历史（一个分镜可能生成多个视频,sys_task 留存全部记录）=====
-const sbVideoHistory = ref([])
+// 直接复用按集已拉取的 genTasks 派生当前分镜的已完成版本历史，切换镜头零额外请求
+const sbVideoHistory = computed(() => {
+  const sbId = selectedSb.value?.id
+  if (!sbId) return []
+  return (Array.isArray(genTasks.value) ? genTasks.value : [])
+    .filter(t => t.type === 'video' && Number(t.storyboard_id ?? t.storyboardId) === Number(sbId) && t.status === 'completed' && taskVideoPath(t))
+    .sort((a, b) => taskCreatedAt(b).localeCompare(taskCreatedAt(a)))
+})
+
 const previewVideoUrl = ref('') // 空表示当前分镜；历史视频可以是本地路径或远程 URL
+watch(() => [selectedSb.value?.id, getVideoUrl(selectedSb.value)], () => { previewVideoUrl.value = '' })
 const playerLoadFailed = ref(false)
 function videoSourceUrl(value) {
   if (!value) return ''
@@ -3490,19 +3549,6 @@ function taskVideoPath(t) { return t?.local_path || t?.localPath || t?.result_ur
 function taskCreatedAt(t) { return t?.created_at || t?.createdAt || '' }
 function isCurrentVideo(t) { const p = taskVideoPath(t); return !!p && p === getVideoUrl(selectedSb.value) }
 
-async function loadSbVideoHistory() {
-  previewVideoUrl.value = ''
-  if (!selectedSb.value?.id) { sbVideoHistory.value = []; return }
-  try {
-    const rows = await taskAPI.list({ type: 'video', storyboard_id: selectedSb.value.id })
-    sbVideoHistory.value = (Array.isArray(rows) ? rows : [])
-      .filter(t => t.status === 'completed' && taskVideoPath(t))
-      .sort((a, b) => taskCreatedAt(b).localeCompare(taskCreatedAt(a)))
-  } catch { sbVideoHistory.value = [] }
-}
-
-watch(() => [selectedSb.value?.id, getVideoUrl(selectedSb.value)], () => { loadSbVideoHistory() }, { immediate: true })
-
 function previewHistoryVideo(t) {
   previewVideoUrl.value = isCurrentVideo(t) ? '' : taskVideoPath(t)
 }
@@ -3534,7 +3580,7 @@ async function setHistoryTakeAsMain(task) {
 async function removeHistoryVideo(t) {
   try {
     await taskAPI.del(t.id)
-    sbVideoHistory.value = sbVideoHistory.value.filter(x => x.id !== t.id)
+    genTasks.value = genTasks.value.filter(x => x.id !== t.id)
     if (previewVideoUrl.value === taskVideoPath(t)) previewVideoUrl.value = ''
     toast.success(t('episode.vid.historyDeleted'))
   } catch (e) { toastError(e, { fallback: 'common.deleteFailed' }) }
@@ -4246,10 +4292,13 @@ async function doMerge(ids) {
     toastError(e, { fallback: 'episode.export.mergeFailed' })
     return
   }
-  const poll = setInterval(async () => {
+  stopMergePolling()
+  mergePollTimer = setInterval(async () => {
+    if (isUnmounted) { stopMergePolling(); return }
     try { mergeData.value = await mergeAPI.status(epId.value) } catch {}
+    if (isUnmounted) { stopMergePolling(); return }
     if (mergeData.value?.status === 'completed' || mergeData.value?.status === 'failed') {
-      clearInterval(poll)
+      stopMergePolling()
       if (mergeData.value.status === 'completed') {
         toast.success(t('episode.export.mergeDone'))
         loadExportMerges()
@@ -4261,15 +4310,15 @@ async function doMerge(ids) {
 }
 async function loadConfigs() {
   try {
-    const [imgCfgs, vidCfgs, txtCfgs] = await Promise.all([
-      aiConfigAPI.list('image'),
-      aiConfigAPI.list('video'),
-      aiConfigAPI.list('text'),
-    ])
-    imageConfigs.value = imgCfgs || []
-    videoConfigs.value = vidCfgs || []
-    textConfigs.value = txtCfgs || []
-    const firemuxCfg = [...(txtCfgs || []), ...(imgCfgs || []), ...(vidCfgs || [])].find(c => isFiremuxConfig(c))
+    // 一次拉取全量 AI 配置再按 service_type 分组，避免进入工作台并发打 3 次 /ai-configs
+    const all = (await aiConfigAPI.list()) || []
+    const imgCfgs = all.filter(c => c.service_type === 'image')
+    const vidCfgs = all.filter(c => c.service_type === 'video')
+    const txtCfgs = all.filter(c => c.service_type === 'text')
+    imageConfigs.value = imgCfgs
+    videoConfigs.value = vidCfgs
+    textConfigs.value = txtCfgs
+    const firemuxCfg = all.find(c => isFiremuxConfig(c))
     if (firemuxCfg) void ensureFiremuxPricing(firemuxCfg.base_url)
   } catch (e) { console.error('Failed to load AI configs', e) }
 }
@@ -4284,5 +4333,5 @@ const EPISODE_TOUR = [
   { element: '.pipe-section:nth-of-type(2) .pipe-item:last-child', titleKey: 'tour.episode.videos.title', descKey: 'tour.episode.videos.desc', popoverSide: 'right' },
   { element: '.studio-actions .tour-help-btn', titleKey: 'tour.episode.help.title', descKey: 'tour.episode.help.desc', popoverSide: 'bottom', popoverAlign: 'end' },
 ]
-onMounted(() => setTimeout(() => autoTour('episode', EPISODE_TOUR, t), 900))
+onMounted(() => scheduleTimer(() => autoTour('episode', EPISODE_TOUR, t), 900))
 </script>

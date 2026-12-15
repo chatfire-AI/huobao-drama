@@ -110,7 +110,9 @@
   "composables": {
     "agent": {
       "busy": "Operation in progress",
-      "done": "Done"
+      "done": "Done",
+      "streamInterrupted": "Stream connection interrupted unexpectedly. Please retry.",
+      "partialSavedError": "Saved results have been loaded, but a follow-up step failed: {reason}"
     }
   },
   "index": {

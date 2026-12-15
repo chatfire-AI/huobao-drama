@@ -1,0 +1,251 @@
+/**
+ * 文本模型请求体补丁（thinking-off / temperature / max_tokens）
+ *
+ * 抽离为纯模块以便单测覆盖不同 provider、中转域名和模型系列的参数兼容策略。
+ */
+
+export interface TextFetchPatchOptions {
+  providerName: string
+  baseURL: string
+  modelName?: string
+  temperature?: number | null
+  thinkingOffEnabled?: boolean
+  thinkingOffPatchRaw?: string
+  defaultMaxTokens?: number
+  baseFetch?: typeof fetch
+}
+
+const DEFAULT_THINKING_OFF_ENABLED = (process.env.AI_DISABLE_THINKING ?? 'true').toLowerCase() !== 'false'
+const DEFAULT_MAX_TOKENS = Number(process.env.AI_MAX_TOKENS || 16384)
+
+export function isOfficialTextHost(baseURL: string): boolean {
+  return /api\.openai\.com|generativelanguage\.googleapis\.com|api\.anthropic\.com/.test(baseURL)
+}
+
+export function isOfficialOpenAIHost(baseURL: string): boolean {
+  return /api\.openai\.com/.test(baseURL)
+}
+
+function normalizeModelId(modelName?: string | null): string {
+  const raw = String(modelName || '').trim().toLowerCase()
+  const slash = raw.lastIndexOf('/')
+  return slash >= 0 ? raw.slice(slash + 1) : raw
+}
+
+/**
+ * 判断是否为 OpenAI 模型系列（gpt-* / o1 / o3 / o4 / chatgpt-*）。
+ * 即使通过 Firemux 等透传网关调用（baseURL 非 api.openai.com），上游仍是 OpenAI API，
+ * 会严格校验请求体字段并拒绝 thinking / enable_thinking 等非 OpenAI 参数。
+ */
+export function isOpenAIModel(modelName?: string | null): boolean {
+  const id = normalizeModelId(modelName)
+  return /^(?:gpt-|o[134](?:$|[-.])|chatgpt-)/.test(id)
+}
+
+/**
+ * 判断是否为 OpenAI 推理模型（o1 / o3 / o4 / gpt-5+ 非 chat 变体）。
+ * 这类模型拒绝 max_tokens，必须使用 max_completion_tokens。
+ */
+export function isOpenAIReasoningModel(modelName?: string | null): boolean {
+  const id = normalizeModelId(modelName)
+  if (/^o[134](?:$|[-.])/.test(id)) return true
+  if (/^gpt-(?:[5-9]|\d{2,})(?:$|[-.])/.test(id) && !id.startsWith('gpt-5-chat')) return true
+  return false
+}
+
+export function openaiThinkingOffPatch(rawOverride?: string): Record<string, any> {
+  const fallback = {
+    thinking: { type: 'disabled' },   // new-api 通用 / DeepSeek / Volcengine / GLM
+    enable_thinking: false,           // Qwen / 阿里系
+    reasoning_effort: 'none',         // OpenAI 风格枚举（Gemini 渠道映射为 budget 0）
+  }
+  const raw = rawOverride !== undefined ? rawOverride : process.env.AI_THINKING_OFF_PATCH
+  if (!raw) return fallback
+  try {
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : fallback
+  } catch {
+    return fallback
+  }
+}
+
+/**
+ * 关闭思考(thinking)模式
+ *
+ * 背景：new-api 类中转站对 thinking 模型强制要求多轮请求回传 reasoning_content，
+ * 而 Agent 多轮工具调用无法回传，会被中转站 400 拒绝
+ * ("The `reasoning_content` in the thinking mode must be passed back to the API")。
+ * 这里在请求体注入各厂商风格的关思考参数，让模型不产出 reasoning_content。
+ *
+ * - 默认开启；AI_DISABLE_THINKING=false 可关闭注入
+ * - 官方 OpenAI / Gemini / Anthropic 端点，以及走中转网关的 OpenAI 模型（gpt-* / o1 / o3 / o4）跳过
+ *   （OpenAI 上游严格校验参数，会以 400 Unknown parameter 拒绝 thinking / enable_thinking）
+ * - AI_THINKING_OFF_PATCH 可传 JSON 覆盖注入的 OpenAI 风格参数（适配不同中转站）
+ */
+export function createThinkingOffFetch(
+  providerName: string,
+  baseURL: string,
+  modelName?: string,
+  options?: {
+    thinkingOffEnabled?: boolean
+    thinkingOffPatchRaw?: string
+    baseFetch?: typeof fetch
+  },
+): typeof fetch | undefined {
+  const enabled = options?.thinkingOffEnabled ?? DEFAULT_THINKING_OFF_ENABLED
+  if (!enabled || isOfficialTextHost(baseURL)) return undefined
+  // Anthropic /v1/messages 默认关闭扩展思考，且不接受 OpenAI 风格字段
+  if (providerName === 'anthropic') return undefined
+  // OpenAI 模型即便经由中转网关透传，上游仍为 OpenAI 官方协议，不注入非标准思考字段
+  if (providerName !== 'gemini' && isOpenAIModel(modelName)) return undefined
+
+  const openaiPatch = openaiThinkingOffPatch(options?.thinkingOffPatchRaw)
+  const base = options?.baseFetch || fetch
+
+  return async (input: any, init?: any) => {
+    try {
+      if (init?.body && typeof init.body === 'string') {
+        const body = JSON.parse(init.body)
+        if (providerName === 'gemini' && Array.isArray(body?.contents)) {
+          // Gemini 原生格式。Gemini 3/4+ 系列思考参数改名 thinkingLevel(low/high)，
+          // 旧参数 thinkingBudget 会被 400 拒绝("requires thinkingLevel, not thinkingBudget")；
+          // 2.x 及更早仍用 thinkingBudget: 0。模型名从 URL(/models/<model>:)或 body 嗅探
+          const url = String(typeof input === 'string' ? input : input?.url || '')
+          const isGemini3Plus = /gemini-(?:[3-9]|\d{2})/i.test(url) || /gemini-(?:[3-9]|\d{2})/i.test(String(body?.model || ''))
+          body.generationConfig = {
+            ...(body.generationConfig || {}),
+            thinkingConfig: isGemini3Plus
+              ? { thinkingLevel: 'low' }
+              : { thinkingBudget: 0, includeThoughts: false },
+          }
+          init = { ...init, body: JSON.stringify(body) }
+        } else if (Array.isArray(body?.messages)) {
+          // 运行时再校验一次 body.model，防止 modelOverride / 路由别名落到 OpenAI 模型
+          if (!isOpenAIModel(body?.model || modelName)) {
+            Object.assign(body, openaiPatch)
+            init = { ...init, body: JSON.stringify(body) }
+          }
+        }
+      }
+    } catch { /* 解析失败则原样透传 */ }
+    return base(input, init)
+  }
+}
+
+/**
+ * 在请求体中写入配置的温度
+ *
+ * 背景：部分模型服务端强制固定温度（如 kimi-k2 系只允许 0.6，
+ * 报 "invalid temperature: only 0.6 is allowed for this model"），
+ * 需要在文本服务配置里显式指定并随每个请求下发。
+ * inner 传 thinking-off fetch 时可链式叠加两个补丁。
+ */
+export function createTemperatureFetch(
+  providerName: string,
+  temperature: number,
+  inner?: typeof fetch,
+): typeof fetch {
+  const base = inner || fetch
+  return async (input: any, init?: any) => {
+    try {
+      if (init?.body && typeof init.body === 'string') {
+        const body = JSON.parse(init.body)
+        if (providerName === 'gemini' && Array.isArray(body?.contents)) {
+          // Gemini 原生格式
+          body.generationConfig = { ...(body.generationConfig || {}), temperature }
+          init = { ...init, body: JSON.stringify(body) }
+        } else if (Array.isArray(body?.messages)) {
+          // OpenAI 兼容格式
+          body.temperature = temperature
+          init = { ...init, body: JSON.stringify(body) }
+        }
+      }
+    } catch { /* 解析失败则原样透传 */ }
+    return base(input, init)
+  }
+}
+
+/**
+ * 在请求体中注入输出上限
+ *
+ * 背景：Agent 输出可能包含大段规划文本 + 工具调用（尤其分批保存时），
+ * 而服务商默认 max_tokens 很小（如 DeepSeek 默认 4096/8192），
+ * 模型写作到一半被截断、工具调用从未生成，表现为「Agent 正常结束但什么都没保存」。
+ * 这里显式抬高输出上限，给足模型完整生成工具调用的空间。
+ * AI_MAX_TOKENS 可覆盖默认值（如某些中转站限制更严）。
+ *
+ * OpenAI 端点与 OpenAI 模型（含经由中转网关调用的 o 系 / gpt-5+ / gpt-6+）不注入 max_tokens：
+ * 推理模型拒绝 max_tokens（要求 max_completion_tokens），且 OpenAI 默认输出上限足够大；
+ * 若请求体中已由 SDK 写入 max_tokens（例如旧版 @ai-sdk/openai 未将 gpt-6* 识别为推理模型），
+ * 则将其迁移至 max_completion_tokens。
+ */
+export function createMaxTokensFetch(
+  providerName: string,
+  baseURL: string,
+  modelName?: string,
+  inner?: typeof fetch,
+  maxTokens: number = DEFAULT_MAX_TOKENS,
+): typeof fetch {
+  const base = inner || fetch
+  return async (input: any, init?: any) => {
+    try {
+      if (init?.body && typeof init.body === 'string') {
+        const body = JSON.parse(init.body)
+        if (providerName === 'gemini' && Array.isArray(body?.contents)) {
+          // Gemini 原生格式
+          body.generationConfig = { ...(body.generationConfig || {}), maxOutputTokens: maxTokens }
+          init = { ...init, body: JSON.stringify(body) }
+        } else if (Array.isArray(body?.messages)) {
+          const targetModel = body?.model || modelName
+          if (isOpenAIReasoningModel(targetModel)) {
+            if (body.max_tokens !== undefined) {
+              if (body.max_completion_tokens === undefined) {
+                body.max_completion_tokens = body.max_tokens
+              }
+              delete body.max_tokens
+              init = { ...init, body: JSON.stringify(body) }
+            }
+          } else if (!isOfficialOpenAIHost(baseURL) && !isOpenAIModel(targetModel)) {
+            // 非 OpenAI 兼容模型（DeepSeek / Qwen / Kimi / GLM / Volcengine 等）抬高默认输出上限
+            body.max_tokens = maxTokens
+            init = { ...init, body: JSON.stringify(body) }
+          }
+        }
+      }
+    } catch { /* 解析失败则原样透传 */ }
+    return base(input, init)
+  }
+}
+
+/** 组合文本请求的 fetch 补丁链：thinking-off + temperature + max_tokens/reasoning 兼容 */
+export function buildTextModelFetch(options: TextFetchPatchOptions): typeof fetch | undefined {
+  const {
+    providerName,
+    baseURL,
+    modelName,
+    temperature = null,
+    thinkingOffEnabled,
+    thinkingOffPatchRaw,
+    defaultMaxTokens,
+    baseFetch,
+  } = options
+
+  const thinkingOffFetch = createThinkingOffFetch(providerName, baseURL, modelName, {
+    thinkingOffEnabled,
+    thinkingOffPatchRaw,
+    baseFetch,
+  })
+  const baseAfterThinking = thinkingOffFetch || baseFetch
+  const tempFetch = temperature !== null && temperature !== undefined
+    ? createTemperatureFetch(providerName, temperature, baseAfterThinking)
+    : baseAfterThinking
+
+  if (providerName === 'anthropic') {
+    return tempFetch
+  }
+  if (isOfficialOpenAIHost(baseURL) && !isOpenAIReasoningModel(modelName)) {
+    return tempFetch
+  }
+
+  return createMaxTokensFetch(providerName, baseURL, modelName, tempFetch, defaultMaxTokens)
+}

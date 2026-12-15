@@ -150,40 +150,39 @@ function requireIds(context: ToolContext): { episodeId: number; dramaId: number 
 
 const readStoryboardContext = createTool({
   id: 'read_storyboard_context',
-  description: 'Read the screenplay, characters, scenes, and props for storyboard breakdown.',
-  inputSchema: z.object({}),
-  execute: async (_input, context) => {
+  description: 'Read the screenplay, characters, scenes, and props for storyboard breakdown or single-shot prompt generation. Pass storyboard_id when only one target shot is needed to minimize context size.',
+  inputSchema: z.object({
+    storyboard_id: z.number().optional().describe('可选：仅返回该分镜 ID 的详情（单镜生成视频提示词时强烈建议传入，减少无关上下文）'),
+    include_existing_details: z.boolean().optional().describe('可选：整集重拆不需要旧分镜正文时传 false 仅返回摘要'),
+  }),
+  execute: async (input, context) => {
     const ids = requireIds(context)
     if ('error' in ids) return ids
     const { episodeId, dramaId } = ids
+    const targetStoryboardId = input?.storyboard_id
+    const includeDetails = input?.include_existing_details !== false
+
     const [ep] = await db.select().from(schema.episodes)
       .where(eq(schema.episodes.id, episodeId))
     if (!ep) return { error: 'Episode not found' }
     const script = ep.scriptContent || ep.content
     if (!script) return { error: 'Episode has no script' }
 
-    const charLinks = await db.select().from(schema.episodeCharacters)
-      .where(eq(schema.episodeCharacters.episodeId, episodeId))
-    const sceneLinks = await db.select().from(schema.episodeScenes)
-      .where(eq(schema.episodeScenes.episodeId, episodeId))
-    const propLinks = await db.select().from(schema.episodeProps)
-      .where(eq(schema.episodeProps.episodeId, episodeId))
+    const [charLinks, sceneLinks, propLinks, chars, scns, prps, existingStoryboards] = await Promise.all([
+      db.select().from(schema.episodeCharacters).where(eq(schema.episodeCharacters.episodeId, episodeId)),
+      db.select().from(schema.episodeScenes).where(eq(schema.episodeScenes.episodeId, episodeId)),
+      db.select().from(schema.episodeProps).where(eq(schema.episodeProps.episodeId, episodeId)),
+      db.select().from(schema.characters).where(and(eq(schema.characters.dramaId, dramaId), isNull(schema.characters.deletedAt))),
+      db.select().from(schema.scenes).where(and(eq(schema.scenes.dramaId, dramaId), isNull(schema.scenes.deletedAt))),
+      db.select().from(schema.props).where(and(eq(schema.props.dramaId, dramaId), isNull(schema.props.deletedAt))),
+      db.select().from(schema.storyboards).where(and(eq(schema.storyboards.episodeId, episodeId), isNull(schema.storyboards.deletedAt))),
+    ])
 
     const linkedCharacterIds = new Set(charLinks.map(link => link.characterId))
     const linkedSceneIds = new Set(sceneLinks.map(link => link.sceneId))
     const linkedPropIds = new Set(propLinks.map(link => link.propId))
 
-    const chars = await db.select().from(schema.characters)
-      .where(eq(schema.characters.dramaId, dramaId))
-    const scns = await db.select().from(schema.scenes)
-      .where(eq(schema.scenes.dramaId, dramaId))
-    const prps = await db.select().from(schema.props)
-      .where(eq(schema.props.dramaId, dramaId))
-    const existingStoryboards = await db.select().from(schema.storyboards)
-      .where(eq(schema.storyboards.episodeId, episodeId))
-
     const visibleCharRows = chars
-      .filter(c => !c.deletedAt)
       .filter(c => !linkedCharacterIds.size || linkedCharacterIds.has(c.id))
     const stylingsMap = await getStylingsByCharacterIds(visibleCharRows.map(c => c.id))
 
@@ -208,7 +207,6 @@ const readStoryboardContext = createTool({
       }))
 
     const scenes = scns
-      .filter(s => !s.deletedAt)
       .filter(s => !linkedSceneIds.size || linkedSceneIds.has(s.id))
       .map(s => ({
         id: s.id,
@@ -221,7 +219,6 @@ const readStoryboardContext = createTool({
       }))
 
     const props = prps
-      .filter(p => !p.deletedAt)
       .filter(p => !linkedPropIds.size || linkedPropIds.has(p.id))
       .map(p => ({
         id: p.id,
@@ -231,33 +228,59 @@ const readStoryboardContext = createTool({
         image_url: p.imageUrl || '',
       }))
 
-    const existingStoryboardPayload = await Promise.all(existingStoryboards
-      .filter(sb => !sb.deletedAt)
-      .map(async (sb) => {
-        const links = await db.select().from(schema.storyboardCharacters)
-          .where(eq(schema.storyboardCharacters.storyboardId, sb.id))
-        const sbPropLinks = await db.select().from(schema.storyboardProps)
-          .where(eq(schema.storyboardProps.storyboardId, sb.id))
-        return {
-          id: sb.id,
-          shot_number: sb.storyboardNumber,
-          title: sb.title || '',
-          scene_id: sb.sceneId,
-          character_ids: links.map(link => link.characterId),
-          character_stylings: links
-            .filter(link => link.stylingId != null)
-            .map(link => ({ character_id: link.characterId, styling_id: link.stylingId! })),
-          available_voice_references: characters
-            .filter(c => c.has_voice && links.some(link => link.characterId === c.id))
-            .map(c => ({ character_id: c.id, name: c.name, voice_reference: c.voice_reference })),
-          prop_ids: sbPropLinks.map(link => link.propId),
-          shot_type: sb.shotType || '',
-          duration: sb.duration || 0,
-          description: sb.description || '',
-          atmosphere: sb.atmosphere || '',
-          video_prompt: sb.videoPrompt || '',
-        }
-      }))
+    const targetStoryboards = targetStoryboardId != null
+      ? existingStoryboards.filter(sb => sb.id === targetStoryboardId)
+      : existingStoryboards
+
+    // 批量查询分镜关联（2 次 IN 查询替代 2*N 次 N+1）
+    const targetSbIds = targetStoryboards.map(sb => sb.id)
+    const [allSbCharLinks, allSbPropLinks] = targetSbIds.length
+      ? await Promise.all([
+          db.select().from(schema.storyboardCharacters).where(inArray(schema.storyboardCharacters.storyboardId, targetSbIds)),
+          db.select().from(schema.storyboardProps).where(inArray(schema.storyboardProps.storyboardId, targetSbIds)),
+        ])
+      : [[], []]
+
+    const charLinksBySb = new Map<number, typeof allSbCharLinks>()
+    for (const link of allSbCharLinks) {
+      const list = charLinksBySb.get(link.storyboardId) || []
+      list.push(link)
+      charLinksBySb.set(link.storyboardId, list)
+    }
+    const propLinksBySb = new Map<number, number[]>()
+    for (const link of allSbPropLinks) {
+      const list = propLinksBySb.get(link.storyboardId) || []
+      list.push(link.propId)
+      propLinksBySb.set(link.storyboardId, list)
+    }
+
+    const existingStoryboardPayload = targetStoryboards.map((sb) => {
+      const links = charLinksBySb.get(sb.id) || []
+      const sbPropIds = propLinksBySb.get(sb.id) || []
+      const base = {
+        id: sb.id,
+        shot_number: sb.storyboardNumber,
+        title: sb.title || '',
+        scene_id: sb.sceneId,
+        character_ids: links.map(link => link.characterId),
+        character_stylings: links
+          .filter(link => link.stylingId != null)
+          .map(link => ({ character_id: link.characterId, styling_id: link.stylingId! })),
+        available_voice_references: characters
+          .filter(c => c.has_voice && links.some(link => link.characterId === c.id))
+          .map(c => ({ character_id: c.id, name: c.name, voice_reference: c.voice_reference })),
+        prop_ids: sbPropIds,
+        duration: sb.duration || 0,
+      }
+      if (!includeDetails) return base
+      return {
+        ...base,
+        shot_type: sb.shotType || '',
+        description: sb.description || '',
+        atmosphere: sb.atmosphere || '',
+        video_prompt: sb.videoPrompt || '',
+      }
+    })
 
     const payload = {
       episode: {
@@ -266,7 +289,8 @@ const readStoryboardContext = createTool({
         episode_number: ep.episodeNumber,
         description: ep.description || '',
       },
-      script,
+      // 按单镜读取时无需回传整集长剧本，显著降低 Token 消耗与模型耗时
+      ...(targetStoryboardId != null ? {} : { script }),
       characters,
       scenes,
       props,
@@ -275,11 +299,12 @@ const readStoryboardContext = createTool({
     logTaskSuccess('StoryboardTool', 'read-context', {
       episodeId,
       dramaId,
+      targetStoryboardId: targetStoryboardId ?? undefined,
       characters: characters.length,
       scenes: scenes.length,
       props: props.length,
       existingStoryboards: payload.existing_storyboards.length,
-      scriptLength: script.length,
+      scriptLength: targetStoryboardId != null ? 0 : script.length,
     })
     return payload
   },
@@ -312,7 +337,7 @@ const storyboardFields = z.object({
 
 const saveStoryboards = createTool({
   id: 'save_storyboards',
-  description: 'Save storyboards for this episode. Call in batches of at most 8 storyboards: the first batch must set replace_existing: true (clears all old storyboards for the episode, then writes), every following batch omits replace_existing (appends). Rows are upserted by shot_number, so overlapping batches and retries never create duplicates.',
+  description: 'Save storyboards for this episode. Call in small batches of at most 4 storyboards (to avoid long single-call latency and gateway timeouts): the first batch must set replace_existing: true (clears all old storyboards for the episode, then writes), every following batch omits replace_existing (appends). Rows are upserted by shot_number, so overlapping batches and retries never create duplicates. Omit optional unused fields (image_prompt, bgm_prompt, sound_effect, result) unless explicitly requested.',
   inputSchema: z.object({
     replace_existing: z.boolean().optional(),
     storyboards: z.array(storyboardFields),

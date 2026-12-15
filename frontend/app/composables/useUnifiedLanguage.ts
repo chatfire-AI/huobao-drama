@@ -11,9 +11,7 @@ import { i18n, setUiLocale, type UiLocale } from '~/composables/i18n'
 import { settingsAPI } from '~/composables/useApi'
 import LanguageSwitchDialog from '~/components/LanguageSwitchDialog.vue'
 
-let pending: { resolve: (ok: boolean) => void } | null = null
-
-/** 弹确认框；resolve(true) = 用户确认切换 */
+/** 弹确认框；resolve(true) = 用户确认切换，resolve(false) = 用户取消 */
 function confirmDialog(lang: UiLocale): Promise<boolean> {
   return new Promise((resolve) => {
     const langNameKeys = { zh: 'langNameZh', en: 'langNameEn', ja: 'langNameJa', ko: 'langNameKo' }
@@ -24,33 +22,31 @@ function confirmDialog(lang: UiLocale): Promise<boolean> {
     const open = ref(true)
     const host = document.createElement('div')
     document.body.appendChild(host)
+
+    let settled = false
+    const finish = (ok: boolean) => {
+      if (settled) return
+      settled = true
+      open.value = false
+      // 下一微任务卸载挂载点，保证关闭状态干净释放
+      queueMicrotask(() => {
+        app.unmount()
+        host.remove()
+        resolve(ok)
+      })
+    }
+
     const app = createApp({
       setup: () => () => h(LanguageSwitchDialog, {
         open: open.value,
         title,
         message,
-        onConfirm: () => { open.value = false },
-        onCancel: () => { open.value = false },
+        onConfirm: () => finish(true),
+        onCancel: () => finish(false),
       }),
     })
     app.use(i18n as unknown as Parameters<typeof app.use>[0])
     app.mount(host)
-
-    pending = {
-      resolve: (ok) => {
-        app.unmount()
-        host.remove()
-        resolve(ok)
-      },
-    }
-    // open 置 false 后由 watch 关闭并 resolve —— 用简单轮询代替（弹窗体积小，不值得引 watch 复杂度）
-    const timer = setInterval(() => {
-      if (!open.value) {
-        clearInterval(timer)
-        pending?.resolve(true)
-        pending = null
-      }
-    }, 80)
   })
 }
 

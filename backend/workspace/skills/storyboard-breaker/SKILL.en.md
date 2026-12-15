@@ -19,7 +19,7 @@ One storyboard = one **storyboard segment** = one video-generation task.
 1. Call `read_storyboard_context` to read the script, characters, scenes, props, and existing storyboard summaries
 2. **Beat identification**: first identify the script's narrative beats — markers such as [Opening] [Trigger] [Climax] [Resolution], or narrative turning points (location changes, rule reveals, emotional eruptions, reversals). **Beat boundaries force a segment cut**; group sub-shots within the same beat into the same segment where possible, and do not scatter a causal chain (setup-event-reaction) across different segments
 3. **Total-volume anchoring**: target total duration = script character count ÷ 500 characters/minute; segment count ≈ target total duration ÷ 12 seconds, with ±20% tolerance. Do not significantly overshoot or undershoot
-4. **Split sub-shots within each segment**: cut sub-shots at action-change points, viewpoint-change points, and subject-change points; after filling in all fields for each segment, call `save_storyboards` to save them in one go
+4. **Split sub-shots and save in small batches**: cut sub-shots at action-change, viewpoint-change, and subject-change points, then call `save_storyboards` in batches of **at most 4 segments** (the first batch sets `replace_existing: true`, subsequent batches omit it to append; never cram the whole episode into a single call to avoid upstream timeouts)
 
 ## Pacing-Tier Durations
 
@@ -78,6 +78,5 @@ Dialogue that does not fit must be moved to the next segment; cramming unperform
 ## Quality Requirements
 
 - `description` should be human-readable, describing sub-shot by sub-shot what the audience actually sees and hears; dialogue/narration is written directly inside the corresponding `【镜头N】`
-- `image_prompt` should highlight the single-frame composition, character appearance, environment, and lighting (corresponding to the segment's first sub-shot)
-- `bgm_prompt` and `sound_effect` may be concise phrases, but must not be as vague as just "tense" or "sad"
+- Prioritize completeness and accuracy for `description`, `atmosphere`, `video_prompt`, `duration`, and asset bindings (`scene_id`/`character_ids`/`character_stylings`/`prop_ids`); omit non-core optional fields (`image_prompt`, `bgm_prompt`, `sound_effect`, `result`) to reduce per-call latency
 - To make adjustments, call `update_storyboard` to modify the specific segment

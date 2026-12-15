@@ -44,6 +44,7 @@ export const sqliteSchemaStatements = [
     updated_at TEXT NOT NULL,
     deleted_at TEXT
   )`,
+  `CREATE INDEX IF NOT EXISTS idx_episodes_drama_id ON episodes (drama_id)`,
 
   `CREATE TABLE IF NOT EXISTS characters (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -66,6 +67,7 @@ export const sqliteSchemaStatements = [
     updated_at TEXT NOT NULL,
     deleted_at TEXT
   )`,
+  `CREATE INDEX IF NOT EXISTS idx_characters_drama_id ON characters (drama_id)`,
 
   `CREATE TABLE IF NOT EXISTS character_stylings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -101,6 +103,7 @@ export const sqliteSchemaStatements = [
     updated_at TEXT NOT NULL,
     deleted_at TEXT
   )`,
+  `CREATE INDEX IF NOT EXISTS idx_scenes_drama_id ON scenes (drama_id)`,
 
   `CREATE TABLE IF NOT EXISTS storyboards (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -133,6 +136,7 @@ export const sqliteSchemaStatements = [
     updated_at TEXT NOT NULL,
     deleted_at TEXT
   )`,
+  `CREATE INDEX IF NOT EXISTS idx_storyboards_episode_id ON storyboards (episode_id)`,
 
   `CREATE TABLE IF NOT EXISTS episode_characters (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -265,6 +269,7 @@ export const sqliteSchemaStatements = [
     completed_at TEXT,
     deleted_at TEXT
   )`,
+  `CREATE INDEX IF NOT EXISTS idx_video_merges_episode_id ON video_merges (episode_id)`,
 
   `CREATE TABLE IF NOT EXISTS props (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -281,6 +286,7 @@ export const sqliteSchemaStatements = [
     updated_at TEXT NOT NULL,
     deleted_at TEXT
   )`,
+  `CREATE INDEX IF NOT EXISTS idx_props_drama_id ON props (drama_id)`,
 
   `CREATE TABLE IF NOT EXISTS assets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -417,6 +423,9 @@ export function initSqliteSchema(sqlite: Database.Database) {
   const taskColumns = new Set((sqlite.prepare('PRAGMA table_info(sys_task)').all() as { name: string }[]).map(c => c.name))
   for (const [name, type] of Object.entries({ config_id: 'INTEGER', config_base_url: 'TEXT', stage: 'TEXT', error_code: 'TEXT', styling_id: 'INTEGER', cost_info: 'TEXT' })) {
     if (!taskColumns.has(name)) sqlite.exec(`ALTER TABLE sys_task ADD COLUMN ${name} ${type}`)
+  }
+  if (taskColumns.has('status')) {
+    sqlite.exec('CREATE INDEX IF NOT EXISTS idx_sys_task_status ON sys_task (status)')
   }
   // 角色音色由用户上传；旧库补充可空字段，不修改已有角色和图片。
   const characterColumns = new Set((sqlite.prepare('PRAGMA table_info(characters)').all() as { name: string }[]).map(c => c.name))

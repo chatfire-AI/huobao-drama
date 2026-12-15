@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { and, eq, isNull, like, desc } from 'drizzle-orm'
+import { and, eq, inArray, isNull, desc } from 'drizzle-orm'
 import { db, getInsertId, schema } from '../db/index.js'
 import { success, badRequest, notFound, created, now } from '../utils/response.js'
 import { toSnakeCase, toSnakeCaseArray } from '../utils/transform.js'
@@ -25,24 +25,74 @@ app.get('/', async (c) => {
   const total = filtered.length
   const items = filtered.slice((page - 1) * pageSize, page * pageSize)
 
-  // Attach episode/character/scene counts
-  const enriched = await Promise.all(items.map(async (drama) => {
-    const eps = await db.select().from(schema.episodes)
-      .where(and(eq(schema.episodes.dramaId, drama.id), isNull(schema.episodes.deletedAt)))
-    const chars = (await db.select().from(schema.characters)
-      .where(eq(schema.characters.dramaId, drama.id)))
-      .filter(ch => !ch.deletedAt)
-    const scns = await db.select().from(schema.scenes)
-      .where(eq(schema.scenes.dramaId, drama.id))
+  // 批量聚合当前页剧目的轻量集/角色/场景摘要（3 次 IN 查询替代 4*N 次 N+1，并省略剧本大正文与软删除记录）
+  const dramaIds = items.map(d => d.id)
+  const epsByDrama = new Map<number, any[]>()
+  const charsByDrama = new Map<number, any[]>()
+  const scenesByDrama = new Map<number, any[]>()
+
+  if (dramaIds.length) {
+    const [allEps, allChars, allScns] = await Promise.all([
+      db.select({
+        id: schema.episodes.id,
+        dramaId: schema.episodes.dramaId,
+        episodeNumber: schema.episodes.episodeNumber,
+        title: schema.episodes.title,
+        duration: schema.episodes.duration,
+        status: schema.episodes.status,
+        videoUrl: schema.episodes.videoUrl,
+        thumbnail: schema.episodes.thumbnail,
+      }).from(schema.episodes)
+        .where(and(inArray(schema.episodes.dramaId, dramaIds), isNull(schema.episodes.deletedAt))),
+      db.select({
+        id: schema.characters.id,
+        dramaId: schema.characters.dramaId,
+        name: schema.characters.name,
+        imageUrl: schema.characters.imageUrl,
+        localPath: schema.characters.localPath,
+      }).from(schema.characters)
+        .where(and(inArray(schema.characters.dramaId, dramaIds), isNull(schema.characters.deletedAt))),
+      db.select({
+        id: schema.scenes.id,
+        dramaId: schema.scenes.dramaId,
+        location: schema.scenes.location,
+        time: schema.scenes.time,
+        imageUrl: schema.scenes.imageUrl,
+        localPath: schema.scenes.localPath,
+      }).from(schema.scenes)
+        .where(and(inArray(schema.scenes.dramaId, dramaIds), isNull(schema.scenes.deletedAt))),
+    ])
+
+    for (const ep of allEps) {
+      const list = epsByDrama.get(ep.dramaId) || []
+      list.push(toSnakeCase(ep))
+      epsByDrama.set(ep.dramaId, list)
+    }
+    for (const ch of allChars) {
+      const list = charsByDrama.get(ch.dramaId) || []
+      list.push(toSnakeCase(ch))
+      charsByDrama.set(ch.dramaId, list)
+    }
+    for (const sc of allScns) {
+      const list = scenesByDrama.get(sc.dramaId) || []
+      list.push(toSnakeCase(sc))
+      scenesByDrama.set(sc.dramaId, list)
+    }
+  }
+
+  const enriched = items.map((drama) => {
+    const eps = epsByDrama.get(drama.id) || []
+    const chars = charsByDrama.get(drama.id) || []
+    const scns = scenesByDrama.get(drama.id) || []
     return {
       ...toSnakeCase(drama),
       tags: drama.tags ? JSON.parse(drama.tags) : [],
       total_episodes: eps.length,
-      episodes: toSnakeCaseArray(eps),
-      characters: await serializeCharactersWithStylings(chars),
-      scenes: toSnakeCaseArray(scns),
+      episodes: eps,
+      characters: chars,
+      scenes: scns,
     }
-  }))
+  })
 
   return success(c, {
     items: enriched,
@@ -95,13 +145,12 @@ app.get('/:id', async (c) => {
 
   const eps = await db.select().from(schema.episodes)
     .where(and(eq(schema.episodes.dramaId, id), isNull(schema.episodes.deletedAt)))
-  const chars = (await db.select().from(schema.characters)
-    .where(eq(schema.characters.dramaId, id)))
-    .filter(ch => !ch.deletedAt)
+  const chars = await db.select().from(schema.characters)
+    .where(and(eq(schema.characters.dramaId, id), isNull(schema.characters.deletedAt)))
   const scns = await db.select().from(schema.scenes)
-    .where(eq(schema.scenes.dramaId, id))
+    .where(and(eq(schema.scenes.dramaId, id), isNull(schema.scenes.deletedAt)))
   const prps = await db.select().from(schema.props)
-    .where(eq(schema.props.dramaId, id))
+    .where(and(eq(schema.props.dramaId, id), isNull(schema.props.deletedAt)))
 
   return success(c, {
     ...toSnakeCase(drama),

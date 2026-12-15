@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, type SQL } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { success, created, badRequest } from '../utils/response.js'
 import { generateImage, generateVideo, recoverVideoTask } from '../services/generation.js'
@@ -257,17 +257,24 @@ app.get('/:id', async (c) => {
   return success(c, withParsedCost(row) || null)
 })
 
-// GET /tasks — 按 type / storyboard_id / drama_id 过滤
+// GET /tasks — 按 type / storyboard_id / drama_id 下推 SQL WHERE 过滤
 app.get('/', async (c) => {
   const type = c.req.query('type')
   const storyboardId = c.req.query('storyboard_id')
   const dramaId = c.req.query('drama_id')
 
-  let rows = await db.select().from(schema.sysTask)
+  const conditions: SQL[] = []
+  if (type) conditions.push(eq(schema.sysTask.type, type))
+  if (storyboardId && Number.isFinite(Number(storyboardId))) {
+    conditions.push(eq(schema.sysTask.storyboardId, Number(storyboardId)))
+  }
+  if (dramaId && Number.isFinite(Number(dramaId))) {
+    conditions.push(eq(schema.sysTask.dramaId, Number(dramaId)))
+  }
 
-  if (type) rows = rows.filter(r => r.type === type)
-  if (storyboardId) rows = rows.filter(r => r.storyboardId === Number(storyboardId))
-  if (dramaId) rows = rows.filter(r => r.dramaId === Number(dramaId))
+  const rows = conditions.length
+    ? await db.select().from(schema.sysTask).where(and(...conditions)).orderBy(desc(schema.sysTask.id))
+    : await db.select().from(schema.sysTask).orderBy(desc(schema.sysTask.id))
 
   return success(c, rows.map(r => withParsedCost(r)))
 })
