@@ -133,7 +133,7 @@ function buildProbe(serviceType: string, provider: string, baseUrl: string, mode
   }
 
   if (p === 'aliyun') {
-    // Wan 3.0 仅支持异步提交；空请求体不会创建计费任务，仅用于验证地域端点与鉴权是否可达。
+    // Wan 3.0 / HappyWan 仅支持异步提交；空请求体不会创建计费任务，仅用于验证地域端点与鉴权是否可达。
     return {
       method: 'POST',
       url: joinProviderUrl(baseUrl, '/api/v1', '/services/aigc/video-generation/video-synthesis'),
@@ -141,6 +141,16 @@ function buildProbe(serviceType: string, provider: string, baseUrl: string, mode
         ...bearerHeaders(apiKey, true),
         'X-DashScope-Async': 'enable',
       },
+      body: {},
+    }
+  }
+
+  if (p === 'sandai') {
+    // Sand.ai MAGI-2 采用方舟兼容异步任务协议；空请求体仅用于验证端点与鉴权连通性。
+    return {
+      method: 'POST',
+      url: joinProviderUrl(baseUrl, '/api/v3', '/contents/generations/tasks'),
+      headers: bearerHeaders(apiKey, true),
       body: {},
     }
   }

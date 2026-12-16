@@ -846,7 +846,7 @@ const serviceTypes = computed(() => [
   { type: 'image', label: t('common.serviceType.image') },
   { type: 'video', label: t('common.serviceType.video') },
 ])
-const providers = ['gemini', 'openai', 'anthropic', 'volcengine', 'minimax', 'aliyun']
+const providers = ['gemini', 'openai', 'anthropic', 'volcengine', 'minimax', 'aliyun', 'sandai']
 const providerSelectOptions = computed(() => providers.map(p => ({ label: p, value: p })))
 const serviceMeta = computed(() => ({
   text: { label: t('common.serviceType.text'), desc: t('settings.ai.meta.text') },
@@ -858,7 +858,7 @@ const providerPresets = {
     openai: {
       label: 'OpenAI 官方',
       baseUrl: 'https://api.openai.com',
-      models: ['deepseek-flash', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-terra', 'deepseek-v4-pro', 'deepseek-v4-flash'],
+      models: ['deepseek-flash', 'gpt-6.3-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-terra', 'deepseek-v4-pro', 'deepseek-v4-flash'],
     },
     gemini: {
       label: 'Gemini 官方',
@@ -892,7 +892,7 @@ const providerPresets = {
     minimax: {
       label: 'MiniMax H3 官方',
       baseUrl: 'https://api.minimaxi.com',
-      models: ['MiniMax-H3', 'MiniMax-H3-Max'],
+      models: ['MiniMax-H3-Fire', 'MiniMax-H3', 'MiniMax-H3-Max'],
     },
     volcengine: {
       label: 'Seedance 2.5 / 2.0 官方',
@@ -900,24 +900,30 @@ const providerPresets = {
       models: ['doubao-seedance-2-5-flash-261115', 'doubao-seedance-2-5-260628', 'doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-0-260128'],
     },
     aliyun: {
-      label: '阿里云百炼 Wan 3.0',
+      label: '阿里云百炼 Wan 3.0 / HappyWan',
       baseUrl: 'https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com',
-      models: ['wan3.0-video', 'wan3.0-video-prime'],
+      models: ['wan3.0-video', 'wan3.0-video-prime', 'happywan', 'happywan-prime'],
+    },
+    sandai: {
+      label: 'Sand.ai MAGI-2 官方',
+      baseUrl: 'https://api.firemux.cn/sandai',
+      models: ['magi-2'],
     },
   },
 }
 const huobaoQuickConfigs = computed(() => {
   const base = huobaoSiteUrl.value
   return [
-    { service_type: 'text', provider: 'openai', name: '火宝文本服务 · OpenAI', base_url: base, model: ['deepseek-flash', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-terra', 'deepseek-v4-pro', 'deepseek-v4-flash', 'kimi-k3.1-pro'], priority: 103 },
+    { service_type: 'text', provider: 'openai', name: '火宝文本服务 · OpenAI', base_url: base, model: ['deepseek-flash', 'gpt-6.3-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-terra', 'deepseek-v4-pro', 'deepseek-v4-flash', 'kimi-k3.1-pro'], priority: 103 },
     { service_type: 'text', provider: 'gemini', name: '火宝文本服务 · Gemini', base_url: base, model: ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.1-pro-preview', 'gemini-3-flash-preview'], priority: 102 },
     { service_type: 'text', provider: 'anthropic', name: '火宝文本服务 · Claude', base_url: base, model: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-opus-5', 'claude-sonnet-5', 'claude-fable-5-1'], priority: 101 },
     { service_type: 'image', provider: 'openai', name: '火宝图片服务 · OpenAI', base_url: base, model: ['gpt-image-2.5-flare', 'gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2.5-sunburst', 'gpt-image-2'], priority: 100 },
     { service_type: 'image', provider: 'gemini', name: '火宝图片服务 · Gemini', base_url: base, model: ['gemini-nano-banana-2.1', 'gemini-3-pro-image', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image'], priority: 99 },
     { service_type: 'image', provider: 'volcengine', name: '火宝图片服务 · Seedream', base_url: `${base}/volcengine`, model: ['doubao-seedream-5-5-261028', 'doubao-seedream-5-0-pro-260628', 'doubao-seedream-5-0-flash-260915', 'doubao-seedream-5-0-260128'], priority: 98 },
-    { service_type: 'video', provider: 'minimax', name: '火宝视频服务 · MiniMax', base_url: `${base}/minimax`, model: ['MiniMax-H3', 'MiniMax-H3-Max'], priority: 99 },
+    { service_type: 'video', provider: 'minimax', name: '火宝视频服务 · MiniMax', base_url: `${base}/minimax`, model: ['MiniMax-H3-Fire', 'MiniMax-H3', 'MiniMax-H3-Max'], priority: 99 },
     { service_type: 'video', provider: 'volcengine', name: '火宝视频服务 · Seedance', base_url: `${base}/volcengine`, model: ['doubao-seedance-2-5-flash-261115', 'doubao-seedance-2-5-260628', 'doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-0-260128'], priority: 98 },
-    { service_type: 'video', provider: 'aliyun', name: '火宝视频服务 · Wan 3.0', base_url: `${base}/qwen`, model: ['wan3.0-video', 'wan3.0-video-prime'], priority: 97 },
+    { service_type: 'video', provider: 'aliyun', name: '火宝视频服务 · Wan 3.0 / HappyWan', base_url: `${base}/qwen`, model: ['wan3.0-video', 'wan3.0-video-prime', 'happywan', 'happywan-prime'], priority: 97 },
+    { service_type: 'video', provider: 'sandai', name: '火宝视频服务 · MAGI-2', base_url: `${base}/sandai`, model: ['magi-2'], priority: 96 },
   ]
 })
 const existingFiremuxDonor = computed(() =>
@@ -2123,6 +2129,7 @@ onBeforeUnmount(stopUsagePoll)
 .provider-badge[data-provider="openai"] { background: #10a37f; }
 .provider-badge[data-provider="gemini"] { background: #4285f4; }
 .provider-badge[data-provider="volcengine"] { background: #ff5c39; }
+.provider-badge[data-provider="sandai"] { background: #3b82f6; }
 .provider-badge.has-icon { background: var(--bg-2); border: 1px solid var(--border-subtle); }
 .provider-badge-icon { width: 19px; height: 19px; object-fit: contain; }
 .config-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }

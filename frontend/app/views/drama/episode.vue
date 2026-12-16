@@ -1050,7 +1050,7 @@
                           :value="selectedSb.duration || 10"
                           type="number"
                           min="2"
-                          max="30"
+                          :max="maxVideoDuration"
                           class="input video-duration-input"
                           @change="onVideoDurationChange"
                         />
@@ -2342,25 +2342,30 @@ const visualChars = computed(() => chars.value.filter(c => !isNarratorCharacter(
 const lockedVideoConfigId = computed(() => episode.value?.video_config_id || episode.value?.videoConfigId || null)
 // 集视频分辨率：顶栏直接修改（持久化 episodes.resolution，生成任务按此值锁定）。
 // 内部统一存 480p/720p/1080p 三档，界面按当前选中的视频模型显示厂商原生档位
-// （Seedance 2.0 480p/720p、Seedance 2.5 480p/720p/1080p、MiniMax H3 768P/2K、MiniMax H3-Max 480P/768P、Wan 3.0 480P/720P/1080P）
+// （Seedance 2.0 480p/720p、Seedance 2.5 480p/720p/1080p、MiniMax H3 768P/2K、MiniMax H3-Fire 480P/768P/1080P、MiniMax H3-Max 480P/768P、Wan 3.0 / HappyWan 480P/720P/1080P、MAGI-2 1080p）
 const RESOLUTION_TIERS = {
   volcengine: ['480p', '720p'],
   'volcengine-25': ['480p', '720p', '1080p'],
   minimax: ['720p', '1080p'],
+  'minimax-fire': ['480p', '720p', '1080p'],
   'minimax-max': ['480p', '720p'],
   aliyun: ['480p', '720p', '1080p'],
+  sandai: ['1080p'],
 }
 const RESOLUTION_DISPLAY = {
   volcengine: { '480p': '480p', '720p': '720p', '1080p': '720p' },
   'volcengine-25': { '480p': '480p', '720p': '720p', '1080p': '1080p' },
   minimax: { '480p': '768P', '720p': '768P', '1080p': '2K' },
+  'minimax-fire': { '480p': '480P', '720p': '768P', '1080p': '1080P' },
   'minimax-max': { '480p': '480P', '720p': '768P', '1080p': '768P' },
   aliyun: { '480p': '480P', '720p': '720P', '1080p': '1080P' },
+  sandai: { '480p': '1080p', '720p': '1080p', '1080p': '1080p' },
 }
 const resolutionProvider = computed(() => {
   const provider = selectedVideoConfig.value?.provider || 'volcengine'
   const activeModel = (effectiveVideoModelLabel.value || '').toLowerCase()
   if (provider === 'volcengine' && activeModel.startsWith('doubao-seedance-2-5')) return 'volcengine-25'
+  if (provider === 'minimax' && activeModel === 'minimax-h3-fire') return 'minimax-fire'
   if (provider === 'minimax' && /^minimax-h3-(max|highspeed|lite)/i.test(activeModel)) return 'minimax-max'
   return RESOLUTION_TIERS[provider] ? provider : 'volcengine'
 })
@@ -2371,7 +2376,8 @@ const resolutionOptions = computed(() => RESOLUTION_TIERS[resolutionProvider.val
 const episodeResolution = computed({
   get: () => {
     const v = episode.value?.resolution
-    return resolutionOptions.value.some(o => o.key === v) ? v : '720p'
+    if (resolutionOptions.value.some(o => o.key === v)) return v
+    return resolutionOptions.value.find(o => o.key === '720p')?.key || resolutionOptions.value[0]?.key || '720p'
   },
   set: (val) => { void changeEpisodeResolution(val) },
 })
@@ -2446,7 +2452,8 @@ const selectedVideoConfig = computed(() => {
     .sort((a, b) => (b.priority || 0) - (a.priority || 0))[0]
 })
 const isWan3Video = computed(() => selectedVideoConfig.value?.provider === 'aliyun'
-  || bareModelName(videoModel.value).startsWith('wan3.0-video'))
+  || /^(?:wan3\.0-video|happywan)/i.test(bareModelName(videoModel.value)))
+const maxVideoDuration = computed(() => /^happywan/i.test(effectiveVideoModelLabel.value || '') ? 45 : 30)
 
 // 参考图上限（Wan 3.0 官方 10 张，其他模型 9 张），绑定素材收集与 @名字 映射统一读取
 const refImageLimit = computed(() => isWan3Video.value ? 10 : 9)
@@ -4140,7 +4147,7 @@ function onVideoDurationChange(e) {
   const sb = selectedSb.value
   if (!sb) return
   const min = 2
-  const max = 30
+  const max = maxVideoDuration.value
   let v = Math.round(Number(e.target.value))
   if (!Number.isFinite(v)) v = Number(sb.duration || 10)
   v = Math.min(max, Math.max(min, v))

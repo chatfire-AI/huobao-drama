@@ -104,14 +104,25 @@ function validateVideoRequest(body: any, provider?: string): string | null {
   const link = Boolean(body.link_url)
 
   if ((provider || '').toLowerCase() === 'aliyun') {
-    if (imgs > 10 || vids > 5 || auds > 5) return 'Wan 3.0 参考素材超限：图片≤10、视频≤5、音频≤5'
-    if (last && !first) return 'Wan 3.0 尾帧必须与首帧同时传入'
-    if (file && link) return 'Wan 3.0 file 与 link 不能同时传入'
+    const isHappyWan = /^happywan(?:-prime)?$/i.test(String(body.model || '').trim())
+    const maxImgs = isHappyWan ? 50 : 10
+    const maxVids = isHappyWan ? 10 : 5
+    const maxAuds = isHappyWan ? 10 : 5
+    const maxTotal = isHappyWan ? 70 : 20
+    const label = isHappyWan ? 'HappyWan' : 'Wan 3.0'
+    if (imgs > maxImgs || vids > maxVids || auds > maxAuds) {
+      return `${label} 参考素材超限：图片≤${maxImgs}、视频≤${maxVids}、音频≤${maxAuds}`
+    }
+    if (last && !first) return `${label} 尾帧必须与首帧同时传入`
+    if (file && link) return `${label} file 与 link 不能同时传入`
     if ((first || last) && (imgs + vids + auds > 0 || file || link)) {
-      return 'Wan 3.0 的 first_frame/last_frame 不能与 reference_image/reference_video/reference_audio/file/link 混用'
+      return `${label} 的 first_frame/last_frame 不能与 reference_image/reference_video/reference_audio/file/link 混用`
     }
     const total = imgs + vids + auds + Number(first) + Number(last) + Number(file) + Number(link)
-    if (total > 20) return 'Wan 3.0 input.media 最多 20 项'
+    if (total > maxTotal) return `${label} input.media 最多 ${maxTotal} 项`
+  } else if ((provider || '').toLowerCase() === 'sandai') {
+    if (imgs > 9 || vids > 3 || auds > 3) return 'MAGI-2 参考素材超限：图片≤9、视频≤3、音频≤3'
+    if (last && !first) return 'MAGI-2 尾帧必须与首帧同时传入'
   } else {
     if (imgs > 9 || vids > 3 || auds > 3) return '参考素材超限：图片≤9、视频≤3、音频≤3'
     if (auds > 0 && imgs + vids === 0) return '参考音频需要至少 1 个参考图片或视频'

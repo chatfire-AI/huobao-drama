@@ -47,7 +47,7 @@ export function parseConfigMaxConcurrency(settingsRaw: string | null | undefined
 export const officialProviders: Record<ServiceType, readonly string[]> = {
   text: ['openai', 'gemini', 'anthropic', 'volcengine'],
   image: ['openai', 'gemini', 'volcengine'],
-  video: ['volcengine', 'minimax', 'aliyun'],
+  video: ['volcengine', 'minimax', 'aliyun', 'sandai'],
 }
 
 export function isOfficialProvider(serviceType?: string | null, provider?: string | null): boolean {

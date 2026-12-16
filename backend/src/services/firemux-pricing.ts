@@ -111,57 +111,107 @@ const FALLBACK_CATALOG: Record<string, FiremuxModelPricing> = {
   },
   'MiniMax-H3-Max': {
     name: 'MiniMax-H3-Max', fullName: 'MiniMax H3 Max', serviceType: 'video', factory: 'minimax',
-    billingType: 'specs', priceUnit: 'second', currency: 'USD', discountRate: 1,
+    billingType: 'specs', priceUnit: 'second', currency: 'USD', discountRate: 0.9,
     price: 0.08, inputPrice: null, outputPrice: null,
-    pricingConfig: { defaultResolution: '768P', resolutionPricing: { '480P': 0.05, '768P': 0.08 } },
+    pricingConfig: {
+      defaultResolution: '768P', resolutionPricing: { '480P': 0.05, '768P': 0.08 },
+      inputVideoPrices: { '480P': 0.056, '768P': 0.155 }, maxInputVideoDuration: 15,
+      freeInputImageCount: 2, extraInputImagePrice: 0.075,
+    },
   },
   'MiniMax-H3': {
     name: 'MiniMax-H3', fullName: 'MiniMax H3', serviceType: 'video', factory: 'minimax',
-    billingType: 'specs', priceUnit: 'second', currency: 'USD', discountRate: 1,
+    billingType: 'specs', priceUnit: 'second', currency: 'USD', discountRate: 0.9,
     price: 0.08, inputPrice: null, outputPrice: null,
-    pricingConfig: { defaultResolution: '768P', prices: { '768P': 0.08, '2K': 0.13 }, billingMode: 'matrix_unit', rounding: 'ceil' },
+    pricingConfig: {
+      defaultResolution: '768P', prices: { '768P': 0.08, '2K': 0.13 }, billingMode: 'matrix_unit', rounding: 'ceil',
+      inputVideoPriceMultiplier: 1.0, maxInputVideoDuration: 15, freeInputImageCount: 5, extraInputImagePrice: 0.03,
+    },
+  },
+  'MiniMax-H3-Fire': {
+    name: 'MiniMax-H3-Fire', fullName: 'MiniMax H3 Fire', serviceType: 'video', factory: 'minimax',
+    billingType: 'specs', priceUnit: 'second', currency: 'USD', discountRate: 0.4,
+    price: 0.08, inputPrice: null, outputPrice: null,
+    pricingConfig: {
+      defaultResolution: '768P', prices: { '480P': 0.05, '768P': 0.08, '1080P': 0.11, '2K': 0.13 },
+      billingMode: 'matrix_unit', rounding: 'ceil', maxDuration: 30,
+      inputVideoPriceMultiplier: 1.0, maxInputVideoDuration: 15, freeInputImageCount: 5, extraInputImagePrice: 0.03,
+    },
   },
   'wan3.0-video': {
     name: 'wan3.0-video', fullName: 'Wan 3.0 Video', serviceType: 'video', factory: 'qwen',
-    billingType: 'specs', priceUnit: 'second', currency: 'USD', discountRate: 1,
+    billingType: 'specs', priceUnit: 'second', currency: 'USD', discountRate: 0.7,
     price: 0.1, inputPrice: null, outputPrice: null,
-    pricingConfig: { defaultResolution: '720P', prices: { '480p': 0.05, '720p': 0.1, '1080p': 0.2 }, billingMode: 'matrix_unit', rounding: 'ceil', maxDuration: 30 },
+    pricingConfig: {
+      defaultResolution: '1080P', prices: { '480p': 0.05, '720p': 0.1, '1080p': 0.2 }, billingMode: 'matrix_unit', rounding: 'ceil',
+      maxDuration: 30, inputVideoPriceMultiplier: 1.0, maxInputVideoDuration: 15,
+    },
   },
   'wan3.0-video-prime': {
     name: 'wan3.0-video-prime', fullName: 'Wan 3.0 Video Prime', serviceType: 'video', factory: 'qwen',
-    billingType: 'specs', priceUnit: 'second', currency: 'USD', discountRate: 1,
+    billingType: 'specs', priceUnit: 'second', currency: 'USD', discountRate: 0.8,
     price: 0.07, inputPrice: null, outputPrice: null,
-    pricingConfig: { defaultResolution: '720P', prices: { '480P': 0.07, '720P': 0.14, '1080P': 0.28 }, billingMode: 'matrix_unit', rounding: 'ceil', maxDuration: 30 },
+    pricingConfig: {
+      defaultResolution: '1080P', prices: { '480P': 0.07, '720P': 0.14, '1080P': 0.28 }, billingMode: 'matrix_unit', rounding: 'ceil',
+      maxDuration: 30, inputVideoPriceMultiplier: 1.0, maxInputVideoDuration: 15,
+    },
+  },
+  'happywan': {
+    name: 'happywan', fullName: 'HappyWan', serviceType: 'video', factory: 'qwen',
+    billingType: 'specs', priceUnit: 'second', currency: 'USD', discountRate: 1,
+    price: 0.1, inputPrice: null, outputPrice: null,
+    pricingConfig: {
+      defaultResolution: '1080P', prices: { '480P': 0.05, '720P': 0.1, '1080P': 0.2 }, billingMode: 'matrix_unit', rounding: 'ceil',
+      maxDuration: 45, inputVideoPriceMultiplier: 1.0, maxInputVideoDuration: 45,
+    },
+  },
+  'happywan-prime': {
+    name: 'happywan-prime', fullName: 'HappyWan Prime', serviceType: 'video', factory: 'qwen',
+    billingType: 'specs', priceUnit: 'second', currency: 'USD', discountRate: 1,
+    price: 0.14, inputPrice: null, outputPrice: null,
+    pricingConfig: {
+      defaultResolution: '1080P', prices: { '480P': 0.07, '720P': 0.14, '1080P': 0.28 }, billingMode: 'matrix_unit', rounding: 'ceil',
+      maxDuration: 45, inputVideoPriceMultiplier: 0.6, maxInputVideoDuration: 45,
+    },
+  },
+  'magi-2': {
+    name: 'magi-2', fullName: 'MAGI-2', serviceType: 'video', factory: 'sandai',
+    billingType: 'specs', priceUnit: 'second', currency: 'USD', discountRate: 1,
+    price: 0.09, inputPrice: null, outputPrice: null,
+    pricingConfig: {
+      billingMode: 'unit', unitField: 'duration', unitSize: 1, rounding: 'ceil', unitPrice: 0.09,
+      defaultResolution: '1080p', maxDuration: 30,
+    },
   },
 
   // === Image ===
   'gpt-image-2.6-sunburst': {
     name: 'gpt-image-2.6-sunburst', fullName: 'GPT Image 2.6 Sunburst', serviceType: 'image', factory: 'openai',
-    billingType: 'specs', priceUnit: 'image', currency: 'USD', discountRate: 1,
+    billingType: 'specs', priceUnit: 'image', currency: 'USD', discountRate: 0.85,
     price: 0.02, inputPrice: null, outputPrice: null,
     pricingConfig: { billingMode: 'matrix_unit', defaults: { n: 1, quality: 'medium' }, prices: { low: 0.02, medium: 0.08, auto: 0.08, high: 0.22, xhigh: 0.3, max: 0.35 } },
   },
   'gpt-image-2.6-flare': {
     name: 'gpt-image-2.6-flare', fullName: 'GPT Image 2.6 Flare', serviceType: 'image', factory: 'openai',
-    billingType: 'specs', priceUnit: 'image', currency: 'USD', discountRate: 1,
+    billingType: 'specs', priceUnit: 'image', currency: 'USD', discountRate: 0.85,
     price: 0.02, inputPrice: null, outputPrice: null,
     pricingConfig: { billingMode: 'matrix_unit', defaults: { n: 1, quality: 'medium' }, prices: { low: 0.02, medium: 0.08, auto: 0.08, high: 0.22, xhigh: 0.3, max: 0.35 } },
   },
   'gpt-image-2.5-sunburst': {
     name: 'gpt-image-2.5-sunburst', fullName: 'GPT Image 2.5 Sunburst', serviceType: 'image', factory: 'openai',
-    billingType: 'specs', priceUnit: 'image', currency: 'USD', discountRate: 1,
+    billingType: 'specs', priceUnit: 'image', currency: 'USD', discountRate: 0.85,
     price: 0.02, inputPrice: null, outputPrice: null,
     pricingConfig: { billingMode: 'matrix_unit', defaults: { n: 1, quality: 'medium' }, prices: { low: 0.02, medium: 0.08, auto: 0.08, high: 0.22, xhigh: 0.3, max: 0.35 } },
   },
   'gpt-image-2.5-flare': {
     name: 'gpt-image-2.5-flare', fullName: 'GPT Image 2.5 Flare', serviceType: 'image', factory: 'openai',
-    billingType: 'specs', priceUnit: 'image', currency: 'USD', discountRate: 1,
+    billingType: 'specs', priceUnit: 'image', currency: 'USD', discountRate: 0.85,
     price: 0.02, inputPrice: null, outputPrice: null,
     pricingConfig: { billingMode: 'matrix_unit', defaults: { n: 1, quality: 'medium' }, prices: { low: 0.02, medium: 0.08, auto: 0.08, high: 0.22, xhigh: 0.3, max: 0.35 } },
   },
   'gpt-image-2': {
     name: 'gpt-image-2', fullName: 'GPT Image 2', serviceType: 'image', factory: 'openai',
-    billingType: 'specs', priceUnit: 'image', currency: 'USD', discountRate: 1,
+    billingType: 'specs', priceUnit: 'image', currency: 'USD', discountRate: 0.85,
     price: 0.02, inputPrice: null, outputPrice: null,
     pricingConfig: { billingMode: 'matrix_unit', defaults: { n: 1, quality: 'medium' }, prices: { low: 0.02, medium: 0.08, auto: 0.08, high: 0.22 } },
   },
@@ -235,7 +285,8 @@ const FALLBACK_CATALOG: Record<string, FiremuxModelPricing> = {
   'gemini-3.1-pro-preview': { name: 'gemini-3.1-pro-preview', fullName: 'Gemini 3.1 Pro Preview', serviceType: 'text', factory: 'gemini', billingType: 'separated', priceUnit: 'token', currency: 'USD', discountRate: 1, price: null, inputPrice: 2, outputPrice: 12, pricingConfig: null },
   'gemini-3-flash-preview': { name: 'gemini-3-flash-preview', fullName: 'Gemini 3 Flash Preview', serviceType: 'text', factory: 'gemini', billingType: 'separated', priceUnit: 'token', currency: 'USD', discountRate: 1, price: null, inputPrice: 0.5, outputPrice: 3, pricingConfig: null },
 
-  'gpt-6.1-terra': { name: 'gpt-6.1-terra', fullName: 'GPT-6.1 Terra', serviceType: 'text', factory: 'openai', billingType: 'separated', priceUnit: 'token', currency: 'USD', discountRate: 1, price: null, inputPrice: 1, outputPrice: 5, pricingConfig: null },
+  'gpt-6.3-astra': { name: 'gpt-6.3-astra', fullName: 'GPT-6.3 Astra', serviceType: 'text', factory: 'openai', billingType: 'separated', priceUnit: 'token', currency: 'USD', discountRate: 1, price: null, inputPrice: 8, outputPrice: 40, pricingConfig: null },
+  'gpt-6.1-terra': { name: 'gpt-6.1-terra', fullName: 'GPT-6.1 Terra', serviceType: 'text', factory: 'openai', billingType: 'separated', priceUnit: 'token', currency: 'USD', discountRate: 0.85, price: null, inputPrice: 1, outputPrice: 5, pricingConfig: null },
   'gpt-6.1-sol': { name: 'gpt-6.1-sol', fullName: 'GPT-6.1 Sol', serviceType: 'text', factory: 'openai', billingType: 'separated', priceUnit: 'token', currency: 'USD', discountRate: 1, price: null, inputPrice: 2, outputPrice: 10, pricingConfig: null },
   'gpt-6-astra': { name: 'gpt-6-astra', fullName: 'GPT-6 Astra', serviceType: 'text', factory: 'openai', billingType: 'separated', priceUnit: 'token', currency: 'USD', discountRate: 1, price: null, inputPrice: 8, outputPrice: 40, pricingConfig: null },
   'gpt-6-sol': { name: 'gpt-6-sol', fullName: 'GPT-6 Sol', serviceType: 'text', factory: 'openai', billingType: 'separated', priceUnit: 'token', currency: 'USD', discountRate: 1, price: null, inputPrice: 2, outputPrice: 10, pricingConfig: null },
@@ -641,13 +692,22 @@ function inferImageSizeTier(size?: string | null, fallback = '2K'): string {
 function normalizeBillingVideoResolution(model: string, resolution?: string | null): string {
   const m = model.toLowerCase()
   const r = (resolution || '720p').toLowerCase()
+  if (m.startsWith('magi-2')) {
+    return '1080p'
+  }
+  if (m === 'minimax-h3-fire') {
+    if (r === '480p') return '480P'
+    if (r === '1080p') return '1080P'
+    if (r === '2k') return '2K'
+    return '768P'
+  }
   if (m.startsWith('minimax-h3-max') || m.startsWith('minimax-h3-lite') || m.startsWith('minimax-h3-highspeed')) {
     return r === '480p' ? '480P' : '768P'
   }
   if (m.startsWith('minimax-h3')) {
     return (r === '2k' || r === '1080p') ? '2K' : '768P'
   }
-  if (m.startsWith('wan3.0-video')) {
+  if (m.startsWith('wan3.0-video') || m.startsWith('happywan')) {
     if (r === '480p') return '480P'
     if (r === '1080p') return '1080P'
     return '720P'
@@ -669,7 +729,15 @@ export async function calculateFiremuxVideoCost(opts: {
   resolution?: string | null
   aspectRatio?: string | null
   hasVideoInput?: boolean
-  usage?: { completion_tokens?: number; total_tokens?: number } | null
+  usage?: {
+    completion_tokens?: number
+    total_tokens?: number
+    input_video_duration?: number
+    input_seconds?: number
+    output_video_duration?: number
+    output_seconds?: number
+    input_image_count?: number
+  } | null
   responseHeaders?: Headers | Record<string, string> | null
 }): Promise<FiremuxCostResult | null> {
   if (!isFiremuxBaseUrl(opts.baseUrl) || !opts.model) return null
@@ -735,12 +803,46 @@ export async function calculateFiremuxVideoCost(opts: {
     }
   }
 
-  // 2) 按秒 + 分辨率计费（MiniMax H3 / H3-Max / Aliyun Wan 3.0）
+  // 2) 按秒 + 分辨率/统一单价计费（MiniMax H3 / H3-Fire / H3-Max / Aliyun Wan 3.0 / HappyWan / Sand.ai MAGI-2）
   const priceTable = cfg.resolutionPricing || cfg.prices
-  const perSec = lookupCaseInsensitive(priceTable, billingRes)
+  const unitPrice = cfg.billingMode === 'unit' && typeof cfg.unitPrice === 'number' ? cfg.unitPrice : null
+  const perSec = unitPrice
+    ?? lookupCaseInsensitive(priceTable, billingRes)
     ?? lookupCaseInsensitive(priceTable, String(cfg.defaultResolution || '720P'))
     ?? (spec.price ?? 0)
-  const costUsd = roundUsd(perSec * durationSec * discount)
+  const actualOutSec = Number(opts.usage?.output_video_duration ?? opts.usage?.output_seconds)
+  const effectiveOutSec = Number.isFinite(actualOutSec) && actualOutSec > 0 ? Math.ceil(actualOutSec) : durationSec
+
+  let grossUsd = perSec * effectiveOutSec
+  const breakdownParts = [`${effectiveOutSec}s × ${billingRes} × $${perSec.toFixed(3)}/s`]
+
+  // 参考视频输入时长附加费
+  const rawInSec = Number(opts.usage?.input_video_duration ?? opts.usage?.input_seconds)
+  if (Number.isFinite(rawInSec) && rawInSec > 0) {
+    const inSec = Math.ceil(rawInSec)
+    const customInRate = lookupCaseInsensitive(cfg.inputVideoPrices, billingRes)
+    const mult = typeof cfg.inputVideoPriceMultiplier === 'number' && cfg.inputVideoPriceMultiplier > 0
+      ? cfg.inputVideoPriceMultiplier
+      : null
+    const inRate = customInRate ?? (mult !== null ? perSec * mult : null)
+    if (inRate && inRate > 0) {
+      grossUsd += inRate * inSec
+      breakdownParts.push(`参考视频 ${inSec}s × $${inRate.toFixed(3)}/s`)
+    }
+  }
+
+  // 超额参考图片附加费
+  const rawImgCount = Number(opts.usage?.input_image_count)
+  if (Number.isFinite(rawImgCount) && rawImgCount > 0 && typeof cfg.extraInputImagePrice === 'number' && cfg.extraInputImagePrice > 0) {
+    const freeCount = typeof cfg.freeInputImageCount === 'number' ? Math.max(0, cfg.freeInputImageCount) : 0
+    const extraImgs = Math.max(0, Math.ceil(rawImgCount) - freeCount)
+    if (extraImgs > 0) {
+      grossUsd += extraImgs * cfg.extraInputImagePrice
+      breakdownParts.push(`超额参考图 ${extraImgs}张 × $${cfg.extraInputImagePrice.toFixed(3)}`)
+    }
+  }
+
+  const costUsd = roundUsd(grossUsd * discount)
   return {
     provider: 'firemux',
     model: spec.name,
@@ -751,9 +853,9 @@ export async function calculateFiremuxVideoCost(opts: {
     exchange_rate: rate,
     estimated: false,
     billing_mode: 'second',
-    breakdown: `${durationSec}s × ${billingRes} × $${perSec.toFixed(3)}/s`,
+    breakdown: breakdownParts.join(' + '),
     usage: {
-      duration: durationSec,
+      duration: effectiveOutSec,
       resolution: billingRes,
     },
   }

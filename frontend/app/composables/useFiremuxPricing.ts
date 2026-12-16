@@ -108,13 +108,22 @@ function resolveSeedancePixels(resolution?: string | null, aspectRatio?: string 
 function normalizeBillingRes(model: string, resolution?: string | null): string {
   const m = model.toLowerCase()
   const r = (resolution || '720p').toLowerCase()
+  if (m.startsWith('magi-2')) {
+    return '1080p'
+  }
+  if (m === 'minimax-h3-fire') {
+    if (r === '480p') return '480P'
+    if (r === '1080p') return '1080P'
+    if (r === '2k') return '2K'
+    return '768P'
+  }
   if (m.startsWith('minimax-h3-max') || m.startsWith('minimax-h3-lite') || m.startsWith('minimax-h3-highspeed')) {
     return r === '480p' ? '480P' : '768P'
   }
   if (m.startsWith('minimax-h3')) {
     return (r === '2k' || r === '1080p') ? '2K' : '768P'
   }
-  if (m.startsWith('wan3.0-video')) {
+  if (m.startsWith('wan3.0-video') || m.startsWith('happywan')) {
     return r === '480p' ? '480P' : r === '1080p' ? '1080P' : '720P'
   }
   if (m.startsWith('doubao-seedance-2-5')) {
@@ -168,6 +177,9 @@ export function formatFiremuxUnitBadge(model?: string | null): string {
       const tokensPerSec = (width * height * Number(cfg.defaultFps || 24)) / 1024
       const perSec = (tokensPerSec / 1_000_000) * spec.output_price * discount
       return `~${formatUsd(perSec)}/s`
+    }
+    if (cfg.billingMode === 'unit' && typeof cfg.unitPrice === 'number' && cfg.unitPrice > 0) {
+      return `${formatUsd(cfg.unitPrice * discount)}/s`
     }
     const table = cfg.resolutionPricing || cfg.prices
     const perSec = lookupCI(table, String(cfg.defaultResolution || '720P')) ?? spec.price ?? 0
@@ -237,7 +249,9 @@ export function estimateFiremuxVideoCost(
   }
 
   const table = pcfg.resolutionPricing || pcfg.prices
-  const perSec = lookupCI(table, billingRes)
+  const unitPerSec = pcfg.billingMode === 'unit' && typeof pcfg.unitPrice === 'number' ? pcfg.unitPrice : null
+  const perSec = unitPerSec
+    ?? lookupCI(table, billingRes)
     ?? lookupCI(table, String(pcfg.defaultResolution || '720P'))
     ?? (spec.price ?? 0)
   const usd = perSec * durationSec * discount
