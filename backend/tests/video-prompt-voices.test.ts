@@ -127,4 +127,39 @@ test('initial breakdown validates voices before replacement and persists valid b
   assert.equal(shots.find(s => s.storyboardNumber === 3)!.videoPrompt, '@小白走路。')
 })
 
+test('update_storyboard ignores null fields filled by OpenAI Responses strict tool schemas', async () => {
+  const scene = db.insert(schema.scenes).values({
+    dramaId: drama.id,
+    location: '咖啡馆',
+    time: '清晨',
+    prompt: '温暖晨光咖啡馆',
+    ...timestamps,
+  }).returning().get()
+  db.insert(schema.episodeScenes).values({ episodeId: ep.id, sceneId: scene.id, createdAt: ts }).run()
+  db.update(schema.storyboards).set({ sceneId: scene.id, title: '咖啡馆相遇' }).where(eq(schema.storyboards.id, sb.id)).run()
+
+  const nextPrompt = '0-3秒：@林小雨在@咖啡馆微笑。\n3-6秒：@陈默回应。'
+  await call('updateStoryboard', {
+    storyboard_id: sb.id,
+    title: null,
+    description: null,
+    atmosphere: null,
+    scene_id: null,
+    character_ids: null,
+    character_stylings: null,
+    prop_ids: null,
+    duration: null,
+    video_prompt: nextPrompt,
+  })
+
+  const updated = row()
+  assert.equal(updated.videoPrompt, nextPrompt)
+  assert.equal(updated.sceneId, scene.id)
+  assert.equal(updated.title, '咖啡馆相遇')
+  assert.equal(updated.description, sb.description)
+  assert.equal(updated.duration, sb.duration)
+  const linkedChars = db.select().from(schema.storyboardCharacters).where(eq(schema.storyboardCharacters.storyboardId, sb.id)).all()
+  assert.equal(linkedChars.length, 4)
+})
+
 test.after(async () => { db.$client.close(); await fs.rm(root, { recursive: true, force: true }) })

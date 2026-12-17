@@ -44,13 +44,66 @@ export function isOpenAIModel(modelName?: string | null): boolean {
 
 /**
  * 判断是否为 OpenAI 推理模型（o1 / o3 / o4 / gpt-5+ 非 chat 变体）。
- * 这类模型拒绝 max_tokens，必须使用 max_completion_tokens。
+ * 这类模型在 `/v1/chat/completions` 上不支持带推理的工具调用（部分模型且不支持 reasoning_effort='none'），
+ * 同时拒绝 `temperature` / `top_p` / `max_tokens`。
  */
 export function isOpenAIReasoningModel(modelName?: string | null): boolean {
   const id = normalizeModelId(modelName)
   if (/^o[134](?:$|[-.])/.test(id)) return true
-  if (/^gpt-(?:[5-9]|\d{2,})(?:$|[-.])/.test(id) && !id.startsWith('gpt-5-chat')) return true
+  if (/^gpt-(?:[5-9]|\d{2,})(?:$|[-.])/.test(id) && !/^gpt-(?:[5-9]|\d{2,})(?:\.\d+)?-chat(?:$|-)/.test(id)) return true
   return false
+}
+
+/**
+ * 判断是否应对该 OpenAI 模型启用 Responses API (`/v1/responses`)。
+ *
+ * OpenAI 推理模型（o1 / o3 / o4 / gpt-5+ / gpt-6+ 非 chat 变体）在 `/v1/chat/completions`
+ * 上开启 Function Tools 会被上游 400 拒绝（"Function tools with reasoning_effort are not supported ...
+ * use /v1/responses"），且 gpt-6.3-astra / gpt-6.1-sol / gpt-6-astra 等模型不支持 `reasoning_effort: 'none'`。
+ * 切换到官方 `/v1/responses` 可原生支持多轮工具调用与加密推理状态回传，同时不影响
+ * DeepSeek / Qwen / Kimi / GLM / GPT-4o / gpt-5-chat-latest 等继续走 `/v1/chat/completions`。
+ */
+export function shouldUseOpenAIResponsesAPI(providerName: string, modelName?: string | null): boolean {
+  return String(providerName || '').trim().toLowerCase() === 'openai' && isOpenAIReasoningModel(modelName)
+}
+
+/**
+ * 为 `@ai-sdk/openai` 的 Responses 模型注入推理/无状态默认选项：
+ * - `forceReasoning: true`：弥补当前 `@ai-sdk/openai` 未内置识别 `gpt-6*` 的缺口，
+ *   确保系统消息使用 `developer` 角色、自动剔除 `temperature`/`top_p` 并请求 `reasoning.encrypted_content`。
+ * - `store: false`：避免多轮工具调用在第二轮发出依赖服务端存储的 `item_reference`，
+ *   改为无状态回传完整推理项与函数调用项，保障经由多渠道负载均衡中转网关时稳定执行。
+ */
+export function withOpenAIResponsesDefaults<T extends object>(model: T): T {
+  return new Proxy(model, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target)
+      if ((prop === 'doGenerate' || prop === 'doStream') && typeof value === 'function') {
+        return (options: any) => {
+          const existingProviderOptions =
+            options?.providerOptions && typeof options.providerOptions === 'object'
+              ? options.providerOptions
+              : {}
+          const existingOpenAIOptions =
+            existingProviderOptions.openai && typeof existingProviderOptions.openai === 'object'
+              ? existingProviderOptions.openai
+              : {}
+          return value.call(target, {
+            ...(options || {}),
+            providerOptions: {
+              ...existingProviderOptions,
+              openai: {
+                forceReasoning: true,
+                store: false,
+                ...existingOpenAIOptions,
+              },
+            },
+          })
+        }
+      }
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
 }
 
 export function openaiThinkingOffPatch(rawOverride?: string): Record<string, any> {
@@ -144,6 +197,7 @@ export function createTemperatureFetch(
   providerName: string,
   temperature: number,
   inner?: typeof fetch,
+  modelName?: string,
 ): typeof fetch {
   const base = inner || fetch
   return async (input: any, init?: any) => {
@@ -155,9 +209,11 @@ export function createTemperatureFetch(
           body.generationConfig = { ...(body.generationConfig || {}), temperature }
           init = { ...init, body: JSON.stringify(body) }
         } else if (Array.isArray(body?.messages)) {
-          // OpenAI 兼容格式
-          body.temperature = temperature
-          init = { ...init, body: JSON.stringify(body) }
+          // OpenAI 兼容格式；OpenAI 推理模型拒绝 temperature，不予注入
+          if (!isOpenAIReasoningModel(body?.model || modelName)) {
+            body.temperature = temperature
+            init = { ...init, body: JSON.stringify(body) }
+          }
         }
       }
     } catch { /* 解析失败则原样透传 */ }
@@ -166,7 +222,7 @@ export function createTemperatureFetch(
 }
 
 /**
- * 在请求体中注入输出上限
+ * 在请求体中注入输出上限与 OpenAI 推理模型参数兼容兜底
  *
  * 背景：Agent 输出可能包含大段规划文本 + 工具调用（尤其分批保存时），
  * 而服务商默认 max_tokens 很小（如 DeepSeek 默认 4096/8192），
@@ -175,9 +231,10 @@ export function createTemperatureFetch(
  * AI_MAX_TOKENS 可覆盖默认值（如某些中转站限制更严）。
  *
  * OpenAI 端点与 OpenAI 模型（含经由中转网关调用的 o 系 / gpt-5+ / gpt-6+）不注入 max_tokens：
- * 推理模型拒绝 max_tokens（要求 max_completion_tokens），且 OpenAI 默认输出上限足够大；
- * 若请求体中已由 SDK 写入 max_tokens（例如旧版 @ai-sdk/openai 未将 gpt-6* 识别为推理模型），
- * 则将其迁移至 max_completion_tokens。
+ * - 推理模型拒绝 `temperature` / `top_p`（Mastra 默认下发 `temperature: 0`）与 `max_tokens`：
+ *   在 Chat Completions 与 Responses API 请求体上均做兜底剥离/迁移（`max_completion_tokens` 或 `max_output_tokens`）。
+ * - 对 Responses API 请求兜底 `store: false` 与 `include: ['reasoning.encrypted_content']`，
+ *   避免多步工具调用在多渠道中转网关上因 `item_reference` 失效。
  */
 export function createMaxTokensFetch(
   providerName: string,
@@ -195,17 +252,48 @@ export function createMaxTokensFetch(
           // Gemini 原生格式
           body.generationConfig = { ...(body.generationConfig || {}), maxOutputTokens: maxTokens }
           init = { ...init, body: JSON.stringify(body) }
-        } else if (Array.isArray(body?.messages)) {
+        } else if (Array.isArray(body?.messages) || body?.input !== undefined) {
           const targetModel = body?.model || modelName
+          const isResponses = body?.input !== undefined && !Array.isArray(body?.messages)
           if (isOpenAIReasoningModel(targetModel)) {
+            let modified = false
+            const reasoningDisabled = body?.reasoning_effort === 'none' || body?.reasoning?.effort === 'none'
+            if (!reasoningDisabled) {
+              if ('temperature' in body) {
+                delete body.temperature
+                modified = true
+              }
+              if ('top_p' in body) {
+                delete body.top_p
+                modified = true
+              }
+            }
             if (body.max_tokens !== undefined) {
-              if (body.max_completion_tokens === undefined) {
-                body.max_completion_tokens = body.max_tokens
+              const targetField = isResponses ? 'max_output_tokens' : 'max_completion_tokens'
+              if (body[targetField] === undefined) {
+                body[targetField] = body.max_tokens
               }
               delete body.max_tokens
+              modified = true
+            }
+            if (isResponses) {
+              if (body.store === undefined) {
+                body.store = false
+                modified = true
+              }
+              if (body.store === false) {
+                const includeList = Array.isArray(body.include) ? [...body.include] : []
+                if (!includeList.includes('reasoning.encrypted_content')) {
+                  includeList.push('reasoning.encrypted_content')
+                  body.include = includeList
+                  modified = true
+                }
+              }
+            }
+            if (modified) {
               init = { ...init, body: JSON.stringify(body) }
             }
-          } else if (!isOfficialOpenAIHost(baseURL) && !isOpenAIModel(targetModel)) {
+          } else if (Array.isArray(body?.messages) && !isOfficialOpenAIHost(baseURL) && !isOpenAIModel(targetModel)) {
             // 非 OpenAI 兼容模型（DeepSeek / Qwen / Kimi / GLM / Volcengine 等）抬高默认输出上限
             body.max_tokens = maxTokens
             init = { ...init, body: JSON.stringify(body) }
@@ -237,7 +325,7 @@ export function buildTextModelFetch(options: TextFetchPatchOptions): typeof fetc
   })
   const baseAfterThinking = thinkingOffFetch || baseFetch
   const tempFetch = temperature !== null && temperature !== undefined
-    ? createTemperatureFetch(providerName, temperature, baseAfterThinking)
+    ? createTemperatureFetch(providerName, temperature, baseAfterThinking, modelName)
     : baseAfterThinking
 
   if (providerName === 'anthropic') {

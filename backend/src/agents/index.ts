@@ -21,7 +21,11 @@ import { loadAgentPromptFile, loadBasePromptFile } from './prompts.js'
 import { buildLanguageDirective } from './language.js'
 import { getContentLanguageFromRC } from './context.js'
 import { getVoiceReferenceInstructions } from './voice-reference-instructions.js'
-import { buildTextModelFetch } from './text-fetch-patches.js'
+import {
+  buildTextModelFetch,
+  shouldUseOpenAIResponsesAPI,
+  withOpenAIResponsesDefaults,
+} from './text-fetch-patches.js'
 
 // Default prompts (used when workspace/prompts/<type>.md 文件缺失时兜底)
 export const DEFAULT_PROMPTS: Record<string, { name: string; instructions: string }> = {
@@ -190,13 +194,15 @@ async function getModel(fileModel: string | undefined, modelOverride?: string, t
   const providerName = textConfig.provider.toLowerCase()
   const resolvedBaseURL = getTextProviderBaseUrl(textConfig)
   const temperature = textConfig.temperature ?? null
-  const endpointKey = `${providerName}|${resolvedBaseURL}|${modelName}|t=${temperature ?? 'default'}`
+  const useResponsesAPI = shouldUseOpenAIResponsesAPI(providerName, modelName)
+  const endpointKey = `${providerName}|${resolvedBaseURL}|${modelName}|t=${temperature ?? 'default'}|api=${useResponsesAPI ? 'responses' : 'chat'}`
   if (endpointKey !== lastLoggedTextEndpointKey) {
     lastLoggedTextEndpointKey = endpointKey
     logTaskProgress('AIConfig', 'text-model-endpoint', {
       provider: textConfig.provider,
       baseUrl: resolvedBaseURL,
       model: modelName,
+      ...(useResponsesAPI ? { api: 'responses' } : {}),
       ...(temperature !== null ? { temperature } : {}),
     })
   }
@@ -233,6 +239,9 @@ async function getModel(fileModel: string | undefined, modelOverride?: string, t
     apiKey: textConfig.apiKey,
     fetch: fetchImpl,
   } as any)
+  if (useResponsesAPI) {
+    return withOpenAIResponsesDefaults(provider.responses(modelName))
+  }
   return provider.chat(modelName)
 }
 
