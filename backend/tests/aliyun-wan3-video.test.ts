@@ -93,3 +93,27 @@ test('Wan 3.0 parses official async creation and polling responses', () => {
     error: '[InvalidParameter] bad media combination (request_id: request-3)',
   })
 })
+
+test('HappyWan and HappyWan Prime support up to 45s duration and 21:9 ratio on DashScope endpoint', () => {
+  const req = adapter.buildGenerateRequest(
+    { ...config, model: 'happywan-prime' },
+    {
+      id: 4,
+      model: 'happywan-prime',
+      prompt: '广角长镜头穿梭赛博城市',
+      referenceImageUrls: JSON.stringify(['https://example.com/1.png']),
+      duration: 45,
+      aspectRatio: '21:9',
+      resolution: '1080p',
+    },
+  )
+  assert.equal(req.body.model, 'happywan-prime')
+  assert.equal(req.body.parameters.duration, 45)
+  assert.equal(req.body.parameters.ratio, '21:9')
+  assert.equal(req.body.parameters.resolution, '1080P')
+
+  assert.throws(() => adapter.buildGenerateRequest(
+    { ...config, model: 'wan3.0-video' },
+    { id: 5, model: 'wan3.0-video', prompt: 'test', duration: 45 },
+  ), /2~30/)
+})

@@ -8,6 +8,7 @@ import { VolcEngineImageAdapter } from './volcengine-image'
 import { VolcEngineVideoAdapter } from './volcengine-video'
 import { MiniMaxVideoAdapter } from './minimax-video'
 import { AliyunWanVideoAdapter } from './aliyun-wan-video'
+import { SandaiVideoAdapter } from './sandai-video'
 import { ScenepondImageAdapter } from './scenepond-image'
 import { ScenepondVideoAdapter } from './scenepond-video'
 import type { ImageProviderAdapter, VideoProviderAdapter } from './types'
@@ -25,6 +26,7 @@ export const videoAdapters: Record<string, VideoProviderAdapter> = {
   volcengine: new VolcEngineVideoAdapter(),
   minimax: new MiniMaxVideoAdapter(),
   aliyun: new AliyunWanVideoAdapter(),
+  sandai: new SandaiVideoAdapter(),
   scenepond: new ScenepondVideoAdapter(),
 }
 

@@ -454,7 +454,7 @@ const updateStoryboard = createTool({
     bgm_prompt: z.string().optional(),
     sound_effect: z.string().optional(),
     description: z.string().optional(),
-    scene_id: z.number().nullable().optional(),
+    scene_id: z.number().optional(),
     character_ids: z.array(z.number()).optional(),
     character_stylings: z.array(z.object({
       character_id: z.number(),
@@ -470,11 +470,12 @@ const updateStoryboard = createTool({
     const [storyboard] = await db.select().from(schema.storyboards).where(eq(schema.storyboards.id, storyboard_id))
     if (!storyboard || storyboard.episodeId !== episodeId || storyboard.deletedAt) return { error: `Storyboard ${storyboard_id} not found in this episode` }
 
-    // 过滤模型回传的垃圾值：视频提示词 Agent 常把整行字段回传，
-    // 拿不准的字符串字段写成 "null"/"undefined"，直接覆盖会毁掉已有内容
+    // 过滤模型回传的垃圾值与 Responses API strict schema 强制填充的 null/undefined：
+    // 视频提示词 Agent 只需更新 video_prompt，若未改动字段被填为 null / "null" / "undefined"，
+    // 直接写入会误清空已有分镜字段或解除 scene_id 绑定
     for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
       const v = fields[key]
-      if (typeof v === 'string' && (v === 'null' || v === 'undefined' || v === 'NULL' || v === 'Null')) {
+      if (v === null || v === undefined || (typeof v === 'string' && (v === 'null' || v === 'undefined' || v === 'NULL' || v === 'Null'))) {
         delete fields[key]
       }
     }

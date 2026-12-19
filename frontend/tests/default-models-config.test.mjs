@@ -43,7 +43,7 @@ function evalQuickConfigs() {
   throw new Error('unterminated huobaoQuickConfigs array')
 }
 
-test('Huobao quick config defaults match deepseek-flash, gpt-image-2.5-flare, MiniMax-H3', () => {
+test('Huobao quick config defaults match deepseek-flash, gpt-image-2.5-flare, MiniMax-H3-Fire', () => {
   const configs = evalQuickConfigs()
 
   const topByType = (type) =>
@@ -61,7 +61,7 @@ test('Huobao quick config defaults match deepseek-flash, gpt-image-2.5-flare, Mi
 
   const topVideo = topByType('video')
   assert.equal(topVideo.provider, 'minimax')
-  assert.equal(topVideo.model[0], 'MiniMax-H3')
+  assert.equal(topVideo.model[0], 'MiniMax-H3-Fire')
 
   // Same order in array so the quick-catalog UI highlights the actual highest-priority default
   for (const type of ['text', 'image', 'video']) {
@@ -70,7 +70,7 @@ test('Huobao quick config defaults match deepseek-flash, gpt-image-2.5-flare, Mi
   }
 })
 
-test('provider presets default first provider and model to deepseek-flash, gpt-image-2.5-flare, MiniMax-H3', () => {
+test('provider presets default first provider and model to deepseek-flash, gpt-image-2.5-flare, MiniMax-H3-Fire', () => {
   const presets = evalObjectLiteral('const providerPresets = {')
 
   const [firstTextProvider, firstTextPreset] = Object.entries(presets.text)[0]
@@ -83,5 +83,29 @@ test('provider presets default first provider and model to deepseek-flash, gpt-i
 
   const [firstVideoProvider, firstVideoPreset] = Object.entries(presets.video)[0]
   assert.equal(firstVideoProvider, 'minimax')
-  assert.equal(firstVideoPreset.models[0], 'MiniMax-H3')
+  assert.equal(firstVideoPreset.models[0], 'MiniMax-H3-Fire')
+})
+
+test('new Firemux models (gpt-6.3-astra, MiniMax-H3-Fire, happywan/prime, sandai magi-2) are included in presets and quick configs', () => {
+  const configs = evalQuickConfigs()
+  const presets = evalObjectLiteral('const providerPresets = {')
+
+  assert.ok(presets.text.openai.models.includes('gpt-6.3-astra'))
+  assert.ok(presets.video.minimax.models.includes('MiniMax-H3-Fire'))
+  assert.ok(presets.video.aliyun.models.includes('happywan'))
+  assert.ok(presets.video.aliyun.models.includes('happywan-prime'))
+  assert.deepEqual(presets.video.sandai.models, ['magi-2'])
+
+  const quickOpenai = configs.find((c) => c.service_type === 'text' && c.provider === 'openai')
+  const quickMinimax = configs.find((c) => c.service_type === 'video' && c.provider === 'minimax')
+  const quickAliyun = configs.find((c) => c.service_type === 'video' && c.provider === 'aliyun')
+  const quickSandai = configs.find((c) => c.service_type === 'video' && c.provider === 'sandai')
+
+  assert.ok(quickOpenai.model.includes('gpt-6.3-astra'))
+  assert.ok(quickMinimax.model.includes('MiniMax-H3-Fire'))
+  assert.ok(quickAliyun.model.includes('happywan'))
+  assert.ok(quickAliyun.model.includes('happywan-prime'))
+  assert.ok(quickSandai)
+  assert.equal(quickSandai.base_url, 'https://api.firemux.com/sandai')
+  assert.deepEqual(quickSandai.model, ['magi-2'])
 })

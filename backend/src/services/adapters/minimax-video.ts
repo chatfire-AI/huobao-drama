@@ -25,7 +25,7 @@ import { joinProviderUrl } from './url'
 
 /** 仅支持 MiniMax-H3 系列（前缀匹配，兼容未来 H3.x 变体） */
 const H3_MODEL_PREFIX = 'minimax-h3'
-const DEFAULT_MODEL = 'MiniMax-H3'
+const DEFAULT_MODEL = 'MiniMax-H3-Fire'
 
 /** 多模态参考素材上限：图片 9、视频 3、音频 3，混合总数 12 */
 const REF_LIMITS = { images: 9, videos: 3, audios: 3, total: 12 } as const
@@ -87,7 +87,7 @@ export class MiniMaxVideoAdapter implements VideoProviderAdapter {
     const body: any = {
       model,
       content,
-      duration: this.normalizeDuration(record.duration),
+      duration: this.normalizeDuration(record.duration, model),
       resolution: this.normalizeResolution(record.resolution, model),
     }
 
@@ -156,20 +156,31 @@ export class MiniMaxVideoAdapter implements VideoProviderAdapter {
     return task.content?.url || task.video_url || null
   }
 
-  private normalizeDuration(duration?: number | null): number {
+  private normalizeDuration(duration?: number | null, model = DEFAULT_MODEL): number {
     const parsed = Math.round(Number(duration || 5))
     if (!Number.isFinite(parsed)) return 5
-    // MiniMax H3 支持 4-15 秒
-    return Math.min(15, Math.max(4, parsed))
+    // MiniMax-H3-Fire 支持 4-30 秒；MiniMax-H3-Max 支持 5-15 秒；标准 MiniMax-H3 支持 4-15 秒
+    const isFire = /^minimax-h3-fire$/i.test(model)
+    const isMax = /^minimax-h3-max$/i.test(model)
+    const minSec = isMax ? 5 : 4
+    const maxSec = isFire ? 30 : 15
+    return Math.min(maxSec, Math.max(minSec, parsed))
   }
 
   /**
    * 分辨率档位映射：
+   * - MiniMax-H3-Fire 支持全四档 480P / 768P / 1080P / 2K
    * - MiniMax-H3-Max / Highspeed / Lite 支持 480P / 768P（不支持 2K），1080p/2K 收敛到 768P
    * - 标准 MiniMax-H3 支持 768P / 2K，480p/720p 统一归到 768P，1080p/2K 归到 2K
    */
   private normalizeResolution(resolution?: string | null, model = DEFAULT_MODEL): string {
     const r = (resolution || '').toLowerCase()
+    if (/^minimax-h3-fire$/i.test(model)) {
+      if (r === '480p') return '480P'
+      if (r === '1080p') return '1080P'
+      if (r === '2k') return '2K'
+      return '768P'
+    }
     const isH3Variant480_768 = /^minimax-h3-(max|highspeed|lite)/i.test(model)
     if (isH3Variant480_768) {
       return r === '480p' ? '480P' : '768P'
