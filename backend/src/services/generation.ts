@@ -533,10 +533,40 @@ async function pollTask(record: SysTaskRecord, config: AIConfig, taskId: string)
       }
 
       if (pollResp.status === 'completed') {
+        let artifactPayload: any = null
+        if (
+          ((type === 'image' && !pollResp.imageUrl) || (type === 'video' && !pollResp.videoUrl)) &&
+          typeof adapter.buildArtifactsRequest === 'function'
+        ) {
+          const artReq = adapter.buildArtifactsRequest(config, taskId)
+          const artResp = await fetchWithConnectRetry(
+            artReq.url,
+            {
+              method: artReq.method,
+              headers: artReq.headers,
+              signal: AbortSignal.timeout(Math.min(remainingMs, 60_000)),
+            },
+            { maxRetries: 1, backoffMs: [500], allowFiremuxFailover: false },
+          )
+          if (artResp.ok) {
+            artifactPayload = await artResp.json()
+            if (type === 'image') {
+              pollResp.imageUrl = (adapter as ReturnType<typeof getImageAdapter>).extractImageUrl(
+                artifactPayload,
+                config.baseUrl,
+              ) || undefined
+            } else {
+              pollResp.videoUrl = (adapter as ReturnType<typeof getVideoAdapter>).extractVideoUrl(
+                artifactPayload,
+                config.baseUrl,
+              ) || undefined
+            }
+          }
+        }
         if (type === 'image') {
           if (pollResp.imageUrl) {
             logTaskSuccess(label, 'poll-complete', { id: record.id, taskId, imageUrl: pollResp.imageUrl })
-            await handleImageComplete(record, pollResp.imageUrl, { rawResult: result, responseHeaders: resp.headers })
+            await handleImageComplete(record, pollResp.imageUrl, { rawResult: artifactPayload ?? result, responseHeaders: resp.headers })
             return
           }
           if (adapter.provider === 'gemini') {
@@ -550,7 +580,7 @@ async function pollTask(record: SysTaskRecord, config: AIConfig, taskId: string)
           }
         } else if (pollResp.videoUrl) {
           logTaskSuccess(label, 'poll-complete', { id: record.id, taskId, videoUrl: pollResp.videoUrl })
-          await handleVideoComplete(record, pollResp.videoUrl, pollResp.duration, { rawResult: result, responseHeaders: resp.headers })
+          await handleVideoComplete(record, pollResp.videoUrl, pollResp.duration, { rawResult: artifactPayload ?? result, responseHeaders: resp.headers })
           return
         }
       }

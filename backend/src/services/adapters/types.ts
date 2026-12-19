@@ -30,10 +30,15 @@ export interface ImageProviderAdapter {
   parsePollResponse(result: any): ImagePollResponse
 
   /**
+   * 可选：任务轮询完成后单独拉取产物清单（如 Scenepond GET /v1/tasks/{task_id}/artifacts）
+   */
+  buildArtifactsRequest?(config: AIConfig, taskId: string): ProviderRequest
+
+  /**
    * 从响应中提取图片 URL（用于直接下载）
    * 返回 null 表示图片数据是 base64 格式，需要用 extractImageBase64 处理
    */
-  extractImageUrl(result: any): string | null
+  extractImageUrl(result: any, baseUrl?: string): string | null
 
   /**
    * 从响应中提取 base64 图片数据
@@ -54,9 +59,11 @@ export interface VideoProviderAdapter {
 
   buildPollRequest(config: AIConfig, taskId: string): ProviderRequest
 
+  buildArtifactsRequest?(config: AIConfig, taskId: string): ProviderRequest
+
   parsePollResponse(result: any): VideoPollResponse
 
-  extractVideoUrl(result: any): string | null
+  extractVideoUrl(result: any, baseUrl?: string): string | null
 }
 
 // ============ 通用类型 ============
