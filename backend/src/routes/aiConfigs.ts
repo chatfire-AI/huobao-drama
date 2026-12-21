@@ -155,6 +155,17 @@ function buildProbe(serviceType: string, provider: string, baseUrl: string, mode
     }
   }
 
+  if (p === 'beatapi') {
+    // BeatAPI GET /v1/models 已开放匿名目录查询，使用零扣费鉴权端点 GET /v1/tasks?limit=1 验证 API Key 有效性。
+    // 注意 query string 须拼在 joinProviderUrl 之外，避免 ? 被编码为 %3F 导致 404。
+    return {
+      method: 'GET',
+      url: `${joinProviderUrl(baseUrl, '/v1', '/tasks')}?limit=1`,
+      headers: bearerHeaders(apiKey),
+      body: undefined,
+    }
+  }
+
   return {
     method: 'GET',
     url: joinProviderUrl(baseUrl, '', m ? `/${m}` : '/'),
@@ -268,7 +279,11 @@ app.post('/test', async (c) => {
       signal: AbortSignal.timeout(15_000),
     })
     const text = await resp.text()
-    const reachable = [200, 204, 400, 401, 403].includes(resp.status)
+    const isBeatApi = String(body.provider || '').toLowerCase() === 'beatapi'
+    const isBeatApiAuthError = isBeatApi && (resp.status === 401 || resp.status === 403)
+    const reachable = isBeatApiAuthError
+      ? false
+      : [200, 204, 400, 401, 403].includes(resp.status)
     const payload = {
       ok: resp.ok,
       reachable,
@@ -276,9 +291,11 @@ app.post('/test', async (c) => {
       status_text: resp.statusText,
       method: probe.method,
       url: probeUrl,
-      message: reachable
-        ? (resp.ok ? '端点可访问，认证与路径基本正常' : '端点已响应，请根据状态码判断认证或路径是否正确')
-        : '端点未按预期响应，请检查 Base URL 和代理前缀',
+      message: isBeatApiAuthError
+        ? 'BeatAPI 鉴权失败（API Key 无效或缺失），请检查 API Key'
+        : reachable
+          ? (resp.ok ? '端点可访问，认证与路径基本正常' : '端点已响应，请根据状态码判断认证或路径是否正确')
+          : '端点未按预期响应，请检查 Base URL 和代理前缀',
       response_preview: text.slice(0, 240),
     }
     if (reachable) {

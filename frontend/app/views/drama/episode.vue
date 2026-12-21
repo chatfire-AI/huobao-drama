@@ -2351,6 +2351,10 @@ const RESOLUTION_TIERS = {
   'minimax-max': ['480p', '720p'],
   aliyun: ['480p', '720p', '1080p'],
   sandai: ['1080p'],
+  beatapi: ['480p', '720p', '1080p'],
+  'beatapi-muse': ['720p'],
+  'beatapi-seedance': ['720p', '1080p'],
+  'beatapi-kling': ['480p', '1080p'],
 }
 const RESOLUTION_DISPLAY = {
   volcengine: { '480p': '480p', '720p': '720p', '1080p': '720p' },
@@ -2360,6 +2364,10 @@ const RESOLUTION_DISPLAY = {
   'minimax-max': { '480p': '480P', '720p': '768P', '1080p': '768P' },
   aliyun: { '480p': '480P', '720p': '720P', '1080p': '1080P' },
   sandai: { '480p': '1080p', '720p': '1080p', '1080p': '1080p' },
+  beatapi: { '480p': '480p', '720p': '720p', '1080p': '1080p' },
+  'beatapi-muse': { '480p': '720p', '720p': '720p', '1080p': '720p' },
+  'beatapi-seedance': { '480p': '720p', '720p': '720p', '1080p': '1080p' },
+  'beatapi-kling': { '480p': '480p', '720p': '1080p', '1080p': '1080p' },
 }
 const resolutionProvider = computed(() => {
   const provider = selectedVideoConfig.value?.provider || 'volcengine'
@@ -2367,6 +2375,9 @@ const resolutionProvider = computed(() => {
   if (provider === 'volcengine' && activeModel.startsWith('doubao-seedance-2-5')) return 'volcengine-25'
   if (provider === 'minimax' && activeModel === 'minimax-h3-fire') return 'minimax-fire'
   if (provider === 'minimax' && /^minimax-h3-(max|highspeed|lite)/i.test(activeModel)) return 'minimax-max'
+  if (provider === 'beatapi' && activeModel.startsWith('muse-video')) return 'beatapi-muse'
+  if (provider === 'beatapi' && activeModel.startsWith('seedance-2.6')) return 'beatapi-seedance'
+  if (provider === 'beatapi' && activeModel.startsWith('kling-v4.5')) return 'beatapi-kling'
   return RESOLUTION_TIERS[provider] ? provider : 'volcengine'
 })
 const resolutionOptions = computed(() => RESOLUTION_TIERS[resolutionProvider.value].map(key => ({
