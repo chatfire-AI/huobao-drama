@@ -42,25 +42,101 @@ export function safeTaskError(error: unknown): string {
     .slice(0, 600)
 }
 
+/** 解析 Retry-After 头（支持秒数与 HTTP-date），返回钳制后的毫秒数 */
+export function parseRetryAfterMs(headerValue: string | null | undefined, maxMs = 60_000): number | null {
+  if (!headerValue) return null
+  const trimmed = headerValue.trim()
+  if (!trimmed) return null
+  const seconds = Number(trimmed)
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(maxMs, Math.max(0, Math.round(seconds * 1000)))
+  }
+  const timestamp = Date.parse(trimmed)
+  if (Number.isFinite(timestamp)) {
+    return Math.min(maxMs, Math.max(0, timestamp - Date.now()))
+  }
+  return null
+}
+
+function stripAuthorizationHeader(headers?: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!headers) return out
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === 'authorization') continue
+    out[key] = value
+  }
+  return out
+}
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
+
 /** 下载到临时文件，校验容器头后原子改名；同任务重复恢复不会新增媒体文件。 */
 export async function downloadVideo(url: string, taskId: number, options: {
-  root?: string; attempts?: number; timeoutMs?: number; retryDelayMs?: number; maxBytes?: number
+  root?: string
+  attempts?: number
+  timeoutMs?: number
+  retryDelayMs?: number
+  maxBytes?: number
+  headers?: Record<string, string>
+  httpsOnly?: boolean
+  manualRedirects?: boolean
+  maxRedirects?: number
+  fetchImpl?: typeof fetch
 } = {}): Promise<string> {
   const parsed = new URL(url)
-  if (!['http:', 'https:'].includes(parsed.protocol)) throw new VideoDownloadError('download_url', 'Invalid video URL protocol')
+  const allowedProtocols = options.httpsOnly ? ['https:'] : ['http:', 'https:']
+  if (!allowedProtocols.includes(parsed.protocol)) {
+    throw new VideoDownloadError('download_url', options.httpsOnly ? 'Only HTTPS video URLs are allowed' : 'Invalid video URL protocol')
+  }
   const root = options.root ?? STORAGE_ROOT
   const dir = path.join(root, 'videos')
   await fs.promises.mkdir(dir, { recursive: true })
   const partial = path.join(dir, `task-${taskId}.part`)
   const attempts = options.attempts ?? 3
   const maxBytes = options.maxBytes ?? 512 * 1024 * 1024
+  const maxRedirects = options.maxRedirects ?? 5
+  const doFetch = options.fetchImpl ?? fetch
+
   for (let attempt = 0; attempt < attempts; attempt++) {
+    let retryAfterMs: number | null = null
     try {
       const signal = AbortSignal.timeout(options.timeoutMs ?? 120_000)
-      const resp = await fetch(url, { signal })
-      if (!resp.ok) {
+      let currentUrl = url
+      let currentHeaders: Record<string, string> | undefined = options.headers ? { ...options.headers } : undefined
+      let resp!: Response
+
+      for (let hop = 0; ; hop++) {
+        resp = await doFetch(currentUrl, {
+          ...(currentHeaders && Object.keys(currentHeaders).length > 0 ? { headers: currentHeaders } : {}),
+          ...(options.manualRedirects ? { redirect: 'manual' as const } : {}),
+          signal,
+        })
+        if (!options.manualRedirects || !REDIRECT_STATUSES.has(resp.status)) break
         await resp.body?.cancel()
-        throw new VideoDownloadError('download_http', `Video download HTTP ${resp.status}`, [408, 429].includes(resp.status) || resp.status >= 500)
+        if (hop >= maxRedirects) {
+          throw new VideoDownloadError('download_redirect', 'Too many video download redirects')
+        }
+        const location = resp.headers.get('location')
+        if (!location) {
+          throw new VideoDownloadError('download_redirect', `Video download redirect ${resp.status} missing Location header`)
+        }
+        const nextUrl = new URL(location, currentUrl)
+        if (!allowedProtocols.includes(nextUrl.protocol)) {
+          throw new VideoDownloadError('download_url', options.httpsOnly ? 'Only HTTPS redirect URLs are allowed' : 'Invalid redirect URL protocol')
+        }
+        currentUrl = nextUrl.toString()
+        // 重定向到 CDN 等后续跳时必须剥离 Authorization，防止凭据泄漏
+        currentHeaders = stripAuthorizationHeader(currentHeaders)
+      }
+
+      if (!resp.ok) {
+        retryAfterMs = parseRetryAfterMs(resp.headers.get('retry-after'))
+        await resp.body?.cancel()
+        throw new VideoDownloadError(
+          'download_http',
+          `Video download HTTP ${resp.status}`,
+          [408, 409, 429].includes(resp.status) || resp.status >= 500,
+        )
       }
       if (Number(resp.headers.get('content-length')) > maxBytes) {
         await resp.body?.cancel()
@@ -87,7 +163,8 @@ export async function downloadVideo(url: string, taskId: number, options: {
       const retryable = error instanceof VideoDownloadError ? error.retryable
         : error instanceof TypeError || ['TimeoutError', 'AbortError'].includes((error as Error).name)
       if (!retryable || attempt === attempts - 1) throw error
-      await new Promise(resolve => setTimeout(resolve, (options.retryDelayMs ?? 1000) * 2 ** attempt))
+      const delayMs = retryAfterMs ?? ((options.retryDelayMs ?? 1000) * 2 ** attempt)
+      await new Promise(resolve => setTimeout(resolve, delayMs))
     }
   }
   throw new VideoDownloadError('download_failed', 'Video download failed')

@@ -4,10 +4,12 @@ import { db, getInsertId, schema } from '../db/index.js'
 import { success, notFound, created, badRequest, now } from '../utils/response.js'
 import { toSnakeCase } from '../utils/transform.js'
 import { joinProviderUrl } from '../services/adapters/url.js'
+import { resolveLxmoneBaseUrl } from '../services/adapters/lxmone-image.js'
 import { isOfficialProvider, parseConfigTemperature } from '../services/ai.js'
 import { getFiremuxPricingSnapshot, isFiremuxBaseUrl } from '../services/firemux-pricing.js'
 import { assertSafeProbeUrl, SsrfBlockedError } from '../utils/ssrf-guard.js'
 import { redactUrl, logTaskError, logTaskProgress, logTaskSuccess } from '../utils/task-logger.js'
+import { safeTaskError } from '../services/video-download.js'
 
 const app = new Hono()
 
@@ -66,7 +68,7 @@ function anthropicHeaders(apiKey?: string, withJson = false) {
   return headers
 }
 
-function buildProbe(serviceType: string, provider: string, baseUrl: string, model?: string, apiKey?: string) {
+export function buildProbe(serviceType: string, provider: string, baseUrl: string, model?: string, apiKey?: string) {
   const p = provider.toLowerCase()
   const m = model || ''
 
@@ -155,6 +157,16 @@ function buildProbe(serviceType: string, provider: string, baseUrl: string, mode
     }
   }
 
+  if (p === 'lxmone') {
+    // lxmone.xyz 连通性探针：只读 GET https://lxmone.xyz/v1/models（Bearer 鉴权；未认证/无效 Key 返回 401，有效返回 200）。
+    return {
+      method: 'GET',
+      url: joinProviderUrl(resolveLxmoneBaseUrl(baseUrl), '/v1', '/models'),
+      headers: bearerHeaders(apiKey),
+      body: undefined,
+    }
+  }
+
   return {
     method: 'GET',
     url: joinProviderUrl(baseUrl, '', m ? `/${m}` : '/'),
@@ -184,6 +196,13 @@ app.post('/', async (c) => {
   }
   if (!isOfficialProvider(body.service_type, body.provider)) {
     return badRequest(c, '不支持的 service_type/provider')
+  }
+  if (String(body.provider).toLowerCase() === 'lxmone') {
+    try {
+      body.base_url = resolveLxmoneBaseUrl(body.base_url)
+    } catch (err: any) {
+      return badRequest(c, safeTaskError(err))
+    }
   }
 
   let temperature: number | null = null
@@ -233,6 +252,13 @@ app.post('/test', async (c) => {
   if (!isOfficialProvider(body.service_type, body.provider)) {
     return badRequest(c, '不支持的 service_type/provider')
   }
+  if (String(body.provider).toLowerCase() === 'lxmone') {
+    try {
+      body.base_url = resolveLxmoneBaseUrl(body.base_url)
+    } catch (err: any) {
+      return badRequest(c, safeTaskError(err))
+    }
+  }
 
   // 编辑态未重填明文 api_key 时，允许按配置 id 读取库内密钥探测
   let effectiveApiKey = typeof body.api_key === 'string' ? body.api_key.trim() : ''
@@ -242,7 +268,12 @@ app.post('/test', async (c) => {
   }
 
   const model = Array.isArray(body.model) ? body.model[0] : body.model
-  const probe = buildProbe(body.service_type, body.provider, body.base_url, model, effectiveApiKey)
+  let probe: ReturnType<typeof buildProbe>
+  try {
+    probe = buildProbe(body.service_type, body.provider, body.base_url, model, effectiveApiKey)
+  } catch (err: any) {
+    return badRequest(c, safeTaskError(err))
+  }
   const probeUrl = redactUrl(probe.url)
 
   try {
@@ -268,6 +299,7 @@ app.post('/test', async (c) => {
       signal: AbortSignal.timeout(15_000),
     })
     const text = await resp.text()
+    const safePreview = (effectiveApiKey ? text.split(effectiveApiKey).join('[redacted]') : text).slice(0, 240)
     const reachable = [200, 204, 400, 401, 403].includes(resp.status)
     const payload = {
       ok: resp.ok,
@@ -279,7 +311,7 @@ app.post('/test', async (c) => {
       message: reachable
         ? (resp.ok ? '端点可访问，认证与路径基本正常' : '端点已响应，请根据状态码判断认证或路径是否正确')
         : '端点未按预期响应，请检查 Base URL 和代理前缀',
-      response_preview: text.slice(0, 240),
+      response_preview: safePreview,
     }
     if (reachable) {
       logTaskSuccess('AIConfig', 'probe-done', {
@@ -296,17 +328,19 @@ app.post('/test', async (c) => {
     }
     return success(c, payload)
   } catch (error: any) {
+    const rawMsg = safeTaskError(error)
+    const safeMsg = effectiveApiKey ? rawMsg.split(effectiveApiKey).join('[redacted]') : rawMsg
     logTaskError('AIConfig', 'probe-failed', {
       provider: body.provider,
       url: probeUrl,
-      error: error.message,
+      error: safeMsg,
     })
     return success(c, {
       ok: false,
       reachable: false,
       method: probe.method,
       url: probeUrl,
-      message: error.message || '请求失败',
+      message: safeMsg || '请求失败',
       response_preview: '',
     })
   }
@@ -338,6 +372,14 @@ app.put('/:id', async (c) => {
   const provider = 'provider' in body ? body.provider : existing.provider
   if (!isOfficialProvider(serviceType, provider)) {
     return badRequest(c, '不支持的 service_type/provider')
+  }
+  const effectiveBaseUrl = 'base_url' in body ? body.base_url : existing.baseUrl
+  if (String(provider).toLowerCase() === 'lxmone') {
+    try {
+      body.base_url = resolveLxmoneBaseUrl(effectiveBaseUrl)
+    } catch (err: any) {
+      return badRequest(c, safeTaskError(err))
+    }
   }
 
   const updates: Record<string, any> = { updatedAt: now() }

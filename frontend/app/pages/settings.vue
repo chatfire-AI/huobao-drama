@@ -846,7 +846,7 @@ const serviceTypes = computed(() => [
   { type: 'image', label: t('common.serviceType.image') },
   { type: 'video', label: t('common.serviceType.video') },
 ])
-const providers = ['gemini', 'openai', 'anthropic', 'volcengine', 'minimax', 'aliyun', 'sandai']
+const providers = ['gemini', 'openai', 'anthropic', 'volcengine', 'minimax', 'aliyun', 'sandai', 'lxmone']
 const providerSelectOptions = computed(() => providers.map(p => ({ label: p, value: p })))
 const serviceMeta = computed(() => ({
   text: { label: t('common.serviceType.text'), desc: t('settings.ai.meta.text') },
@@ -887,6 +887,11 @@ const providerPresets = {
       baseUrl: 'https://ark.cn-beijing.volces.com',
       models: ['doubao-seedream-5-5-261028', 'doubao-seedream-5-0-pro-260628', 'doubao-seedream-5-0-flash-260915', 'doubao-seedream-5-0-260128'],
     },
+    lxmone: {
+      label: 'lxmone.xyz',
+      baseUrl: 'https://lxmone.xyz/v1',
+      models: ['seedream-5.5', 'nano-banana-3', 'gpt-image-2.6'],
+    },
   },
   video: {
     minimax: {
@@ -908,6 +913,11 @@ const providerPresets = {
       label: 'Sand.ai MAGI-2 官方',
       baseUrl: 'https://api.firemux.cn/sandai',
       models: ['magi-2'],
+    },
+    lxmone: {
+      label: 'lxmone.xyz',
+      baseUrl: 'https://lxmone.xyz/v1',
+      models: ['seedance-2.6-flash', 'seedance-2.6', 'wan3.0-video', 'kling-4.5-preview', 'pixverse-v7', 'happywan'],
     },
   },
 }
@@ -2130,6 +2140,7 @@ onBeforeUnmount(stopUsagePoll)
 .provider-badge[data-provider="gemini"] { background: #4285f4; }
 .provider-badge[data-provider="volcengine"] { background: #ff5c39; }
 .provider-badge[data-provider="sandai"] { background: #3b82f6; }
+.provider-badge[data-provider="lxmone"] { background: #0f766e; }
 .provider-badge.has-icon { background: var(--bg-2); border: 1px solid var(--border-subtle); }
 .provider-badge-icon { width: 19px; height: 19px; object-fit: contain; }
 .config-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }

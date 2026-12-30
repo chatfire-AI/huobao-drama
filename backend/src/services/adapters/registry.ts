@@ -5,10 +5,12 @@
 import { OpenAIImageAdapter } from './openai-image'
 import { GeminiImageAdapter } from './gemini-image'
 import { VolcEngineImageAdapter } from './volcengine-image'
+import { LxmoneImageAdapter } from './lxmone-image'
 import { VolcEngineVideoAdapter } from './volcengine-video'
 import { MiniMaxVideoAdapter } from './minimax-video'
 import { AliyunWanVideoAdapter } from './aliyun-wan-video'
 import { SandaiVideoAdapter } from './sandai-video'
+import { LxmoneVideoAdapter } from './lxmone-video'
 import type { ImageProviderAdapter, VideoProviderAdapter } from './types'
 
 // 图片 Adapter 注册表
@@ -16,6 +18,7 @@ export const imageAdapters: Record<string, ImageProviderAdapter> = {
   openai: new OpenAIImageAdapter(),
   gemini: new GeminiImageAdapter(),
   volcengine: new VolcEngineImageAdapter(),
+  lxmone: new LxmoneImageAdapter(),
 }
 
 // 视频 Adapter 注册表
@@ -24,6 +27,7 @@ export const videoAdapters: Record<string, VideoProviderAdapter> = {
   minimax: new MiniMaxVideoAdapter(),
   aliyun: new AliyunWanVideoAdapter(),
   sandai: new SandaiVideoAdapter(),
+  lxmone: new LxmoneVideoAdapter(),
 }
 
 /**

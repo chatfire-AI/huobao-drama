@@ -6,7 +6,7 @@ import { db, getInsertId, schema } from '../db/index.js'
 import { and, desc, eq, gt, isNull, type SQL } from 'drizzle-orm'
 import fs from 'node:fs'
 import { getAbsolutePath } from '../utils/storage.js'
-import { downloadVideo, safeTaskError } from './video-download.js'
+import { downloadVideo, parseRetryAfterMs, safeTaskError } from './video-download.js'
 import { fetchWithConnectRetry } from '../utils/http-client.js'
 import { prepareReferenceAudio, resolveReferenceAudioUrls } from './reference-audio.js'
 import { isMediaRelayReady, uploadLocalMediaToRelay } from './media-relay.js'
@@ -15,6 +15,7 @@ import { now } from '../utils/response.js'
 import { downloadFile, fetchImageAsCompressedDataUrl, generateImageThumb, readImageAsCompressedDataUrl, readImageAsDataUrl, saveBase64Image } from '../utils/storage.js'
 import { extractVideoPoster } from '../utils/video-poster.js'
 import { getImageAdapter, getVideoAdapter } from './adapters/registry.js'
+import { isLxmoneContentFallbackUrl, LxmoneVideoAdapter } from './adapters/lxmone-video.js'
 import type { AIConfig } from './adapters/types.js'
 import { calculateFiremuxImageCost, calculateFiremuxVideoCost, isFiremuxBaseUrl, type FiremuxCostResult } from './firemux-pricing.js'
 import { signPublicStaticUrl } from '../middleware/auth.js'
@@ -311,11 +312,13 @@ async function processTask(id: number, config: AIConfig) {
     })
 
     let url: string, method: string, headers: Record<string, string>, body: unknown
+    let redirect: RequestRedirect | undefined
+    let singleAttempt = false
 
     if (type === 'image') {
       const adapter = getImageAdapter(config.provider)
       const resolvedReferenceImages = await normalizeReferenceImages(params.referenceImages)
-      ;({ url, method, headers, body } = adapter.buildGenerateRequest(config, {
+      ;({ url, method, headers, body, redirect } = adapter.buildGenerateRequest(config, {
         id: record.id,
         model: record.model,
         prompt: record.prompt,
@@ -325,15 +328,24 @@ async function processTask(id: number, config: AIConfig) {
       }))
     } else {
       const adapter = getVideoAdapter(config.provider)
-      const resolvedImageUrl = await normalizeVideoReferenceUrl(params.imageUrl)
-      const resolvedFirstFrameUrl = await normalizeVideoReferenceUrl(params.firstFrameUrl)
-      const resolvedLastFrameUrl = await normalizeVideoReferenceUrl(params.lastFrameUrl)
-      const resolvedReferenceImageUrls = await normalizeVideoReferenceUrls(params.referenceImageUrls)
+      const requiresPublicImages = config.provider.toLowerCase() === 'lxmone'
+      const resolvedImageUrl = requiresPublicImages
+        ? await resolvePublicMediaUrl(params.imageUrl, 'image')
+        : await normalizeVideoReferenceUrl(params.imageUrl)
+      const resolvedFirstFrameUrl = requiresPublicImages
+        ? await resolvePublicMediaUrl(params.firstFrameUrl, 'image')
+        : await normalizeVideoReferenceUrl(params.firstFrameUrl)
+      const resolvedLastFrameUrl = requiresPublicImages
+        ? await resolvePublicMediaUrl(params.lastFrameUrl, 'image')
+        : await normalizeVideoReferenceUrl(params.lastFrameUrl)
+      const resolvedReferenceImageUrls = requiresPublicImages
+        ? await resolvePublicMediaUrls(params.referenceImageUrls, 'image')
+        : await normalizeVideoReferenceUrls(params.referenceImageUrls)
       // 视频使用公网地址或云存储临时中转；短音色按厂商能力使用 data URL 或公网/中转地址。
       const resolvedReferenceVideoUrls = await resolvePublicMediaUrls(params.referenceVideoUrls, 'video')
       const resolvedReferenceAudioUrls = await resolveReferenceAudioUrls(params.referenceAudioUrls, config.provider)
       const resolvedReferenceFileUrl = await resolvePublicMediaUrl(params.referenceFileUrl, 'file')
-      ;({ url, method, headers, body } = adapter.buildGenerateRequest(config, {
+      const built = adapter.buildGenerateRequest(config, {
         id: record.id,
         model: record.model,
         prompt: record.prompt,
@@ -353,7 +365,13 @@ async function processTask(id: number, config: AIConfig) {
         seed: params.seed,
         promptExtend: params.promptExtend,
         watermark: params.watermark,
-      }))
+      })
+      url = built.url
+      method = built.method
+      headers = built.headers
+      body = built.body
+      redirect = built.redirect
+      singleAttempt = built.singleAttempt === true
     }
 
     logTaskProgress(label, 'request', {
@@ -372,9 +390,10 @@ async function processTask(id: number, config: AIConfig) {
     })
 
     // 建连前网络故障（UND_ERR_CONNECT_TIMEOUT/DNS/拒绝连接）安全退避重试并支持 Firemux .com <-> .cn 自动容灾；
-    // 上游 429 速率限制自适应指数退避重试（解析 Retry-After，最多重试 3 次）
+    // 上游 429 速率限制自适应指数退避重试（解析 Retry-After，最多重试 3 次）；
+    // singleAttempt 请求（如 lxmone 计费视频创建）严格单次提交，不自动重试。
     let resp!: Response
-    const maxSubmitAttempts = 4
+    const maxSubmitAttempts = singleAttempt ? 1 : 4
     const serializedBody = isMultipart ? (body as FormData) : JSON.stringify(body)
     for (let attempt = 0; attempt < maxSubmitAttempts; attempt++) {
       resp = await fetchWithConnectRetry(
@@ -383,12 +402,13 @@ async function processTask(id: number, config: AIConfig) {
           method,
           headers,
           body: serializedBody,
+          ...(redirect ? { redirect } : {}),
           signal: AbortSignal.timeout(600_000),
         },
         {
-          maxRetries: 2,
+          maxRetries: singleAttempt ? 0 : 2,
           backoffMs: [800, 2_500],
-          allowFiremuxFailover: true,
+          allowFiremuxFailover: !singleAttempt,
           onRetry: ({ attempt: retryAttempt, delayMs, codes, failover, nextUrl }) => {
             logTaskWarn(label, 'connect-retry', {
               id,
@@ -403,9 +423,9 @@ async function processTask(id: number, config: AIConfig) {
         },
       )
       if (resp.status !== 429 || attempt === maxSubmitAttempts - 1) break
-      const retryHeader = Number(resp.headers.get('Retry-After'))
-      const waitMs = Number.isFinite(retryHeader) && retryHeader > 0
-        ? Math.min(retryHeader * 1000, 30_000)
+      const retryAfterMs = parseRetryAfterMs(resp.headers.get('Retry-After'), 30_000)
+      const waitMs = retryAfterMs !== null && retryAfterMs > 0
+        ? retryAfterMs
         : [2_000, 5_000, 10_000][attempt] ?? 10_000
       logTaskWarn(label, 'rate-limited-retry', { id, provider: config.provider, attempt: attempt + 1, waitMs })
       await new Promise(r => setTimeout(r, waitMs))
@@ -457,7 +477,7 @@ async function processTask(id: number, config: AIConfig) {
 
     if (!isAsync && videoUrl) {
       logTaskProgress(label, 'sync-complete', { id, videoUrl })
-      await handleVideoComplete(record, videoUrl, duration ?? params.duration, { rawResult: result, responseHeaders: resp.headers })
+      await handleVideoComplete(record, videoUrl, duration ?? params.duration, { rawResult: result, responseHeaders: resp.headers, config, taskId })
       return
     }
 
@@ -494,6 +514,8 @@ async function pollTask(record: SysTaskRecord, config: AIConfig, taskId: string)
   const profile = POLL_PROFILES[type]
   const adapter = type === 'image' ? getImageAdapter(config.provider) : getVideoAdapter(config.provider)
   const startedAt = Date.now()
+  let rateLimitStreak = 0
+  let conflictStreak = 0
 
   for (let i = 0; i < profile.attempts; i++) {
     if (profile.maxDurationMs && Date.now() - startedAt >= profile.maxDurationMs) {
@@ -502,7 +524,7 @@ async function pollTask(record: SysTaskRecord, config: AIConfig, taskId: string)
     }
     await new Promise(r => setTimeout(r, getPollDelayMs(type, i, profile.intervalMs)))
     try {
-      const { url, method, headers } = adapter.buildPollRequest(config, taskId)
+      const { url, method, headers, redirect } = adapter.buildPollRequest(config, taskId)
       logTaskProgress(label, 'poll-request', {
         id: record.id,
         taskId,
@@ -519,11 +541,30 @@ async function pollTask(record: SysTaskRecord, config: AIConfig, taskId: string)
         {
           method,
           headers,
+          ...(redirect ? { redirect } : {}),
           signal: AbortSignal.timeout(remainingMs),
         },
-        { maxRetries: 1, backoffMs: [500], allowFiremuxFailover: true },
+        { maxRetries: 1, backoffMs: [500], allowFiremuxFailover: config.provider.toLowerCase() !== 'lxmone' },
       )
+      if (resp.status === 429) {
+        const retryAfterMs = parseRetryAfterMs(resp.headers.get('Retry-After'), 60_000)
+        const waitMs = retryAfterMs ?? ([5_000, 10_000, 20_000, 30_000][Math.min(rateLimitStreak, 3)] ?? 30_000)
+        rateLimitStreak++
+        logTaskWarn(label, 'poll-rate-limited', { id: record.id, taskId, provider: config.provider, waitMs })
+        if (waitMs > 0) await new Promise(r => setTimeout(r, waitMs))
+        continue
+      }
+      if (resp.status === 409) {
+        const retryAfterMs = parseRetryAfterMs(resp.headers.get('Retry-After'), 60_000)
+        const waitMs = retryAfterMs ?? ([5_000, 10_000, 20_000, 30_000][Math.min(conflictStreak, 3)] ?? 30_000)
+        conflictStreak++
+        logTaskWarn(label, 'poll-conflict-backoff', { id: record.id, taskId, provider: config.provider, waitMs })
+        if (waitMs > 0) await new Promise(r => setTimeout(r, waitMs))
+        continue
+      }
       if (!resp.ok) continue
+      rateLimitStreak = 0
+      conflictStreak = 0
       const result = await resp.json() as any
 
       // 图片/视频 PollResponse 结构不同，这里统一按 any 取值后按 type 分支
@@ -539,8 +580,8 @@ async function pollTask(record: SysTaskRecord, config: AIConfig, taskId: string)
             await handleImageComplete(record, pollResp.imageUrl, { rawResult: result, responseHeaders: resp.headers })
             return
           }
-          if (adapter.provider === 'gemini') {
-            // Gemini 可能返回 base64
+          if (adapter.provider === 'gemini' || adapter.provider === 'lxmone') {
+            // Gemini / lxmone 可能返回 base64
             const b64 = (adapter as ReturnType<typeof getImageAdapter>).extractImageBase64(result)
             if (b64) {
               logTaskSuccess(label, 'poll-base64-complete', { id: record.id, taskId, mimeType: b64.mimeType })
@@ -550,7 +591,18 @@ async function pollTask(record: SysTaskRecord, config: AIConfig, taskId: string)
           }
         } else if (pollResp.videoUrl) {
           logTaskSuccess(label, 'poll-complete', { id: record.id, taskId, videoUrl: pollResp.videoUrl })
-          await handleVideoComplete(record, pollResp.videoUrl, pollResp.duration, { rawResult: result, responseHeaders: resp.headers })
+          await handleVideoComplete(record, pollResp.videoUrl, pollResp.duration, { rawResult: result, responseHeaders: resp.headers, config, taskId })
+          return
+        } else if (adapter instanceof LxmoneVideoAdapter) {
+          const contentReq = adapter.buildContentRequest(config, taskId)
+          logTaskSuccess(label, 'poll-complete-content-fallback', { id: record.id, taskId, contentUrl: redactUrl(contentReq.url) })
+          await handleVideoComplete(record, contentReq.url, pollResp.duration, {
+            rawResult: result,
+            responseHeaders: resp.headers,
+            config,
+            taskId,
+            useContentFallback: true,
+          })
           return
         }
       }
@@ -701,11 +753,66 @@ async function hasNewerImageTask(record: SysTaskRecord, condition: SQL<unknown>,
   return conflicts
 }
 
+async function downloadVideoForTask(
+  record: SysTaskRecord,
+  videoUrl: string,
+  meta?: { config?: AIConfig; taskId?: string; useContentFallback?: boolean },
+): Promise<string> {
+  if (record.provider?.toLowerCase() !== 'lxmone') {
+    return downloadVideo(videoUrl, record.id)
+  }
+
+  const adapter = getVideoAdapter('lxmone') as LxmoneVideoAdapter
+  const isContentUrl = meta?.useContentFallback === true || isLxmoneContentFallbackUrl(videoUrl)
+
+  if (!isContentUrl) {
+    try {
+      return await downloadVideo(videoUrl, record.id, {
+        httpsOnly: true,
+        manualRedirects: true,
+      })
+    } catch (directError) {
+      const taskId = meta?.taskId || record.taskId
+      if (!taskId) throw directError
+      const config = meta?.config ?? await recoveryConfig(record)
+      const contentReq = adapter.buildContentRequest(config, taskId)
+      logTaskWarn('VideoTask', 'lxmone-content-fallback', {
+        id: record.id,
+        taskId,
+        error: safeTaskError(directError),
+      })
+      return downloadVideo(contentReq.url, record.id, {
+        headers: contentReq.headers,
+        httpsOnly: true,
+        manualRedirects: true,
+      })
+    }
+  }
+
+  const taskId = meta?.taskId || record.taskId
+  if (!taskId) {
+    throw new Error('lxmone.xyz /content 下载缺少任务 ID')
+  }
+  const config = meta?.config ?? await recoveryConfig(record)
+  const contentReq = adapter.buildContentRequest(config, taskId)
+  return downloadVideo(contentReq.url, record.id, {
+    headers: contentReq.headers,
+    httpsOnly: true,
+    manualRedirects: true,
+  })
+}
+
 async function handleVideoComplete(
   record: SysTaskRecord,
   videoUrl: string,
   duration: number | null | undefined,
-  meta?: { rawResult?: any; responseHeaders?: Headers | null },
+  meta?: {
+    rawResult?: any
+    responseHeaders?: Headers | null
+    config?: AIConfig
+    taskId?: string
+    useContentFallback?: boolean
+  },
 ) {
   // 先落库地址与实际时长；后续下载失败仍可恢复，且不重新提交生成。
   const params: Record<string, any> = { ...parseTaskParams(record.params), resultDuration: duration }
@@ -727,7 +834,7 @@ async function handleVideoComplete(
     .where(eq(schema.sysTask.id, record.id))
   try {
     const localPath = record.localPath && fs.existsSync(getAbsolutePath(record.localPath))
-      ? record.localPath : await downloadVideo(videoUrl, record.id)
+      ? record.localPath : await downloadVideoForTask(record, videoUrl, meta)
     await db.update(schema.sysTask).set({ localPath, stage: 'saving', updatedAt: now() }).where(eq(schema.sysTask.id, record.id))
     await extractVideoPoster(localPath)
     // 完成状态与业务回写原子提交；恢复旧任务不能覆盖用户后来生成的视频。
@@ -909,7 +1016,7 @@ async function normalizeVideoReferenceUrls(refs: string[] | null | undefined): P
  * http(s)/dataURL 直通；本地 static 路径优先走 PUBLIC_BASE_URL，其次自动走 S3/R2/OSS/COS 云中转，
  * 两者均未配置时抛出可操作的中文指引。
  */
-async function resolvePublicMediaUrl(value: string | null | undefined, kind: 'video' | 'audio' | 'file'): Promise<string | null> {
+async function resolvePublicMediaUrl(value: string | null | undefined, kind: 'image' | 'video' | 'audio' | 'file'): Promise<string | null> {
   const raw = String(value || '').trim()
   if (!raw) return null
   if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:')) return raw
@@ -922,7 +1029,7 @@ async function resolvePublicMediaUrl(value: string | null | undefined, kind: 'vi
     if (isMediaRelayReady()) {
       return uploadLocalMediaToRelay(raw)
     }
-    const label = kind === 'video' ? '视频' : kind === 'audio' ? '音频' : '文件'
+    const label = kind === 'image' ? '图片' : kind === 'video' ? '视频' : kind === 'audio' ? '音频' : '文件'
     throw new Error(
       `参考${label}为本地路径 ${raw}，但当前未配置 PUBLIC_BASE_URL 且未启用云存储临时中转，上游视频生成 API 无法访问内网地址。` +
       `请前往「设置 → 存储位置」配置云存储中转（R2/OSS/COS/S3），或在服务器 .env 配置 PUBLIC_BASE_URL。`,
@@ -931,7 +1038,7 @@ async function resolvePublicMediaUrl(value: string | null | undefined, kind: 'vi
   return raw
 }
 
-async function resolvePublicMediaUrls(refs: string[] | null | undefined, kind: 'video' | 'audio'): Promise<string[]> {
+async function resolvePublicMediaUrls(refs: string[] | null | undefined, kind: 'image' | 'video' | 'audio'): Promise<string[]> {
   if (!Array.isArray(refs) || !refs.length) return []
   const items = Array.from(new Set(refs.map((item) => String(item || '').trim()).filter(Boolean)))
   const resolved = await Promise.all(items.map((item) => resolvePublicMediaUrl(item, kind)))
