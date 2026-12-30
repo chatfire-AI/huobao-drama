@@ -2351,6 +2351,9 @@ const RESOLUTION_TIERS = {
   'minimax-max': ['480p', '720p'],
   aliyun: ['480p', '720p', '1080p'],
   sandai: ['1080p'],
+  lxmone: ['480p', '720p', '1080p'],
+  'lxmone-kling': ['480p', '1080p'],
+  'lxmone-seedance-26': ['720p', '1080p'],
 }
 const RESOLUTION_DISPLAY = {
   volcengine: { '480p': '480p', '720p': '720p', '1080p': '720p' },
@@ -2360,6 +2363,9 @@ const RESOLUTION_DISPLAY = {
   'minimax-max': { '480p': '480P', '720p': '768P', '1080p': '768P' },
   aliyun: { '480p': '480P', '720p': '720P', '1080p': '1080P' },
   sandai: { '480p': '1080p', '720p': '1080p', '1080p': '1080p' },
+  lxmone: { '480p': '480p', '720p': '720p', '1080p': '1080p' },
+  'lxmone-kling': { '480p': '480p', '720p': '480p', '1080p': '1080p' },
+  'lxmone-seedance-26': { '480p': '720p', '720p': '720p', '1080p': '1080p' },
 }
 const resolutionProvider = computed(() => {
   const provider = selectedVideoConfig.value?.provider || 'volcengine'
@@ -2367,6 +2373,8 @@ const resolutionProvider = computed(() => {
   if (provider === 'volcengine' && activeModel.startsWith('doubao-seedance-2-5')) return 'volcengine-25'
   if (provider === 'minimax' && activeModel === 'minimax-h3-fire') return 'minimax-fire'
   if (provider === 'minimax' && /^minimax-h3-(max|highspeed|lite)/i.test(activeModel)) return 'minimax-max'
+  if (provider === 'lxmone' && activeModel === 'kling-4.5-preview') return 'lxmone-kling'
+  if (provider === 'lxmone' && activeModel === 'seedance-2.6') return 'lxmone-seedance-26'
   return RESOLUTION_TIERS[provider] ? provider : 'volcengine'
 })
 const resolutionOptions = computed(() => RESOLUTION_TIERS[resolutionProvider.value].map(key => ({
@@ -2453,7 +2461,12 @@ const selectedVideoConfig = computed(() => {
 })
 const isWan3Video = computed(() => selectedVideoConfig.value?.provider === 'aliyun'
   || /^(?:wan3\.0-video|happywan)/i.test(bareModelName(videoModel.value)))
-const maxVideoDuration = computed(() => /^happywan/i.test(effectiveVideoModelLabel.value || '') ? 45 : 30)
+const maxVideoDuration = computed(() => {
+  const model = (effectiveVideoModelLabel.value || '').toLowerCase()
+  if (model === 'pixverse-v7') return 60
+  if (model.startsWith('happywan') || model === 'kling-4.5-preview') return 45
+  return 30
+})
 
 // 参考图上限（Wan 3.0 官方 10 张，其他模型 9 张），绑定素材收集与 @名字 映射统一读取
 const refImageLimit = computed(() => isWan3Video.value ? 10 : 9)

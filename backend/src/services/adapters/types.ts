@@ -71,6 +71,10 @@ export interface ProviderRequest {
    * 此时 headers 不要设置 Content-Type，边界由 fetch 自动生成。
    */
   body: any
+  /** 可选重定向策略（如 'error' 禁止自动跳转泄漏凭证或变更目标） */
+  redirect?: RequestRedirect
+  /** 单次提交不可自动重试（用于计费异步视频创建等需避免重复扣费的请求） */
+  singleAttempt?: boolean
 }
 
 export interface AIConfig {
