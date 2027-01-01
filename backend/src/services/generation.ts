@@ -314,7 +314,7 @@ async function processTask(id: number, config: AIConfig) {
 
     if (type === 'image') {
       const adapter = getImageAdapter(config.provider)
-      const resolvedReferenceImages = await normalizeReferenceImages(params.referenceImages)
+      const resolvedReferenceImages = await resolveImageReferenceInputs(config.provider, params.referenceImages)
       ;({ url, method, headers, body } = adapter.buildGenerateRequest(config, {
         id: record.id,
         model: record.model,
@@ -325,10 +325,10 @@ async function processTask(id: number, config: AIConfig) {
       }))
     } else {
       const adapter = getVideoAdapter(config.provider)
-      const resolvedImageUrl = await normalizeVideoReferenceUrl(params.imageUrl)
-      const resolvedFirstFrameUrl = await normalizeVideoReferenceUrl(params.firstFrameUrl)
-      const resolvedLastFrameUrl = await normalizeVideoReferenceUrl(params.lastFrameUrl)
-      const resolvedReferenceImageUrls = await normalizeVideoReferenceUrls(params.referenceImageUrls)
+      const resolvedImageUrl = await resolveVideoImageInput(config.provider, params.imageUrl)
+      const resolvedFirstFrameUrl = await resolveVideoImageInput(config.provider, params.firstFrameUrl)
+      const resolvedLastFrameUrl = await resolveVideoImageInput(config.provider, params.lastFrameUrl)
+      const resolvedReferenceImageUrls = await resolveVideoImageInputs(config.provider, params.referenceImageUrls)
       // 视频使用公网地址或云存储临时中转；短音色按厂商能力使用 data URL 或公网/中转地址。
       const resolvedReferenceVideoUrls = await resolvePublicMediaUrls(params.referenceVideoUrls, 'video')
       const resolvedReferenceAudioUrls = await resolveReferenceAudioUrls(params.referenceAudioUrls, config.provider)
@@ -904,12 +904,43 @@ async function normalizeVideoReferenceUrls(refs: string[] | null | undefined): P
   return normalized.filter((item): item is string => !!item)
 }
 
+export async function resolveImageReferenceInputs(
+  provider: string,
+  refs: string[] | null | undefined,
+): Promise<string[]> {
+  if (provider.toLowerCase() === 'beatapi') {
+    // BeatAPI 图片接口要求公网 HTTPS URL：保留原始 HTTPS 链接，本地 static/ 复用公网/中转解析，严禁转 Base64。
+    return resolvePublicMediaUrls(refs, 'image')
+  }
+  return normalizeReferenceImages(refs)
+}
+
+export async function resolveVideoImageInput(
+  provider: string,
+  value: string | null | undefined,
+): Promise<string | null> {
+  if (provider.toLowerCase() === 'beatapi') {
+    return resolvePublicMediaUrl(value, 'image')
+  }
+  return normalizeVideoReferenceUrl(value)
+}
+
+export async function resolveVideoImageInputs(
+  provider: string,
+  refs: string[] | null | undefined,
+): Promise<string[]> {
+  if (provider.toLowerCase() === 'beatapi') {
+    return resolvePublicMediaUrls(refs, 'image')
+  }
+  return normalizeVideoReferenceUrls(refs)
+}
+
 /**
- * 将参考视频/音频/文件解析为上游视频生成 API 可访问的 URL。
+ * 将参考图片/视频/音频/文件解析为上游 API 可访问的 URL。
  * http(s)/dataURL 直通；本地 static 路径优先走 PUBLIC_BASE_URL，其次自动走 S3/R2/OSS/COS 云中转，
  * 两者均未配置时抛出可操作的中文指引。
  */
-async function resolvePublicMediaUrl(value: string | null | undefined, kind: 'video' | 'audio' | 'file'): Promise<string | null> {
+export async function resolvePublicMediaUrl(value: string | null | undefined, kind: 'image' | 'video' | 'audio' | 'file'): Promise<string | null> {
   const raw = String(value || '').trim()
   if (!raw) return null
   if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:')) return raw
@@ -922,16 +953,16 @@ async function resolvePublicMediaUrl(value: string | null | undefined, kind: 'vi
     if (isMediaRelayReady()) {
       return uploadLocalMediaToRelay(raw)
     }
-    const label = kind === 'video' ? '视频' : kind === 'audio' ? '音频' : '文件'
+    const label = kind === 'image' ? '图片' : kind === 'video' ? '视频' : kind === 'audio' ? '音频' : '文件'
     throw new Error(
-      `参考${label}为本地路径 ${raw}，但当前未配置 PUBLIC_BASE_URL 且未启用云存储临时中转，上游视频生成 API 无法访问内网地址。` +
+      `参考${label}为本地路径 ${raw}，但当前未配置 PUBLIC_BASE_URL 且未启用云存储临时中转，上游生成 API 无法访问内网地址。` +
       `请前往「设置 → 存储位置」配置云存储中转（R2/OSS/COS/S3），或在服务器 .env 配置 PUBLIC_BASE_URL。`,
     )
   }
   return raw
 }
 
-async function resolvePublicMediaUrls(refs: string[] | null | undefined, kind: 'video' | 'audio'): Promise<string[]> {
+async function resolvePublicMediaUrls(refs: string[] | null | undefined, kind: 'image' | 'video' | 'audio'): Promise<string[]> {
   if (!Array.isArray(refs) || !refs.length) return []
   const items = Array.from(new Set(refs.map((item) => String(item || '').trim()).filter(Boolean)))
   const resolved = await Promise.all(items.map((item) => resolvePublicMediaUrl(item, kind)))
